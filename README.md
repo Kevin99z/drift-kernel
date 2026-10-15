@@ -40,8 +40,22 @@ DRIFT_KERNEL_ROOT=/path/to/drift-kernel npm run compare:kernel
 
 See [architecture](SUMMARY.md), [design](docs/design.md), [implementation plan](docs/implementation-plan.md) and [validation](docs/validation.md).
 
+## Python training
+
+A persistent pybind11 binding, Gymnasium environment, staged curriculum and CPU PPO training are now available. The first authored planar course has two sharp/two rounded corners and real inner/outer collision walls. Drift, nitrogen and manual small-boost actions use the existing C++ state machines.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/python scripts/build-python.py
+.venv/bin/python -m unittest discover -s python/tests -v
+.venv/bin/python -m drift_kernel.train --stage straight --steps 8192 --envs 4
+```
+
+See [training, private profiles and replay](docs/python-training.md). Public synthetic configuration and authored geometry are included; original presets remain private runtime inputs.
+
 ## Scope and next work
 
-Static 3D contact is implemented. Track animation, moving obstacles, forced paths/teleports, changing gravity frames, race gates and lap timing are not yet ported. The Node adapter rejects unsupported takeover/trigger state; it never quietly substitutes a flat solver. Python batch bindings, browser WebAssembly bindings and PPO are subsequent work. The browser game still uses its TypeScript reference while this kernel is validated.
+Static 3D contact is implemented. Track animation, moving obstacles, forced paths/teleports, changing gravity frames, original-game route gates and lap timing are not yet ported. The Python layer implements gates/timing for the authored training course. The Node adapter rejects unsupported takeover/trigger state; it never quietly substitutes a flat solver. Packed native batch stepping, browser WebAssembly bindings and advanced-course curricula remain subsequent work. Python PPO now uses persistent native instances through Gymnasium. The browser game still uses its TypeScript reference while this kernel is validated.
 
 No public remote has been created. An open-source license has not yet been selected.

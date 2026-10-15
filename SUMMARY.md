@@ -1,6 +1,6 @@
 # DriftKernel architecture
 
-DriftKernel is a standalone C++17 static-world, three-dimensional arcade vehicle simulation library. It accepts data from its caller and produces deterministic fixed-step state transitions without graphics or wall-clock time. The first learning curriculum will use planar courses; this is a course choice, not a 2D kernel.
+DriftKernel is a standalone C++17 static-world, three-dimensional arcade vehicle simulation library. It accepts data from its caller and produces deterministic fixed-step state transitions without graphics or wall-clock time. The first learning curriculum uses planar courses; this is a course choice, not a 2D kernel. Persistent Python bindings now connect Gymnasium/curriculum/PPO training to the same C++ core.
 
 ## Project map
 
@@ -11,13 +11,22 @@ DriftKernel is a standalone C++17 static-world, three-dimensional arcade vehicle
 - `src/contact.cpp`: 3D quaternion pose, finite triangle rays, ground support, wall response and continuous collision.
 - `bindings/node/addon.cpp`: validated Node-API trace wrapper with owned snapshots.
 - `scripts/build-node.mjs`: local native addon build with Node header/compiler discovery.
-- `tests/`: synthetic native tests without third-party game data.
+- `bindings/python/module.cpp`: persistent pybind11 simulations with owned world/state and GIL-safe stepping.
+- `python/drift_kernel/course.py`: immutable authored rectangle with sharp/rounded corners, road/wall triangles and finite gates.
+- `python/drift_kernel/env.py`: Gymnasium inputs, structured observations, anti-farming progress rewards, time/lap logic and snapshots.
+- `python/drift_kernel/curriculum.py`: episode-boundary advancement and resumable success windows.
+- `python/drift_kernel/train.py`: CPU PPO train/resume/evaluate, versioned checkpoint manifests and run reports.
+- `python/drift_kernel/replay.py`: standalone top-down native-state replay.
+- `python/tests/`: native, geometry, environment and optional private TS parity tests.
+- `tests/`: synthetic native C++ tests without third-party game data.
 - `docs/`: design, plan and validation boundaries.
 
 ```mermaid
 flowchart LR
  Caller[Parameters / geometry / input] --> Core[C++ dynamics + contact]
  Core --> State[State + telemetry]
+ Python[Gymnasium / PPO] --> Bind[Persistent Python binding]
+ Bind --> Core
  TS[TS differential harness] --> Node[Node-API adapter]
  Node --> Core
  State --> Node
@@ -41,3 +50,9 @@ Caller-supplied scalar values and unweighted Hermite curve keys. Proprietary pre
 
 ### Trace
 The Node debugging API's complete per-step state/telemetry output. Trace serialization cost is not representative of a future packed RL batch API.
+
+### Curriculum
+Episode-boundary tasks: 60m straight, 180m corner segment, then a full ordered-gate lap. The first stage masks boost/brake/drift actions; later stages expose all controls. Saved scheduler state preserves the success window across training sessions.
+
+### Progress ledger
+An unwrapped legal route coordinate and high-water mark; traversing credited sections again does not earn positive progress reward. Full-lap completion additionally requires ordered forward gates.

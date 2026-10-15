@@ -11,3 +11,5 @@ Validation covers straight acceleration, steering, drift/retrigger/countersteer,
 This ports the reference implementation's behavior; it is not complete parity with the original game's PhysX engine. Track-specific animation, gravity-warp and forced-path scripts are outside the first static-world port and must fail explicitly if requested through the comparison adapter. Add them before evaluating courses that require them. Plane curricula use genuine 3D geometry and the same vehicle solver.
 
 The standalone repository is local only for now. No public remote is created and no license is assumed on the user's behalf.
+
+Python persistent binding, Gymnasium and planar PPO smoke are implemented as of 2026-10-15; see [training](python-training.md). The original core/static-world scope above remains unchanged.
