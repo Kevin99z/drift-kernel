@@ -1,0 +1,59 @@
+{
+  "definition": "Exactly 1.0s (60 native ticks) after BOTH opposite steering and drift are released. The policy remains trained for the 0.5s endpoint.",
+  "same_original_orbit_config": true,
+  "continuous_nitro_all_candidates": true,
+  "duration_candidates": 90,
+  "test_seeds": [
+    36000,
+    36063
+  ],
+  "no_retraining": true,
+  "aggregates": {
+    "42": {
+      "episodes": 64,
+      "mean_speed_half_kmh": 238.13471484069652,
+      "mean_speed_one_kmh": 263.0952740012051,
+      "mean_gap_one_kmh": 0.6556277258635488,
+      "max_gap_one_kmh": 2.7728786207057396,
+      "mean_gap_half_kmh": 0.20778931931672773,
+      "exact_best_one_count": 2,
+      "within_half_kmh_count": 35,
+      "within_one_kmh_count": 51,
+      "mean_abs_slip_one_degrees": 4.237062912860822,
+      "grip_one_count": 64
+    },
+    "43": {
+      "episodes": 64,
+      "mean_speed_half_kmh": 238.06954982396434,
+      "mean_speed_one_kmh": 263.0998812086068,
+      "mean_gap_one_kmh": 0.6510205184618361,
+      "max_gap_one_kmh": 2.7728786207057396,
+      "mean_gap_half_kmh": 0.2729543360489317,
+      "exact_best_one_count": 3,
+      "within_half_kmh_count": 36,
+      "within_one_kmh_count": 50,
+      "mean_abs_slip_one_degrees": 4.201545436187688,
+      "grip_one_count": 64
+    }
+  },
+  "oracle_mean_speed_one_kmh": 263.75090172706865,
+  "half_oracle_mean_speed_one_kmh": 263.0274137335124,
+  "mean_half_oracle_gap_one_kmh": 0.7234879935562164,
+  "max_half_oracle_gap_one_kmh": 3.029693244439329,
+  "identical_half_and_one_oracle_duration_count": 10,
+  "initial_conditions": "Same 64 controlled mature-drift warm states; not full-corner trajectories.",
+  "one_second_oracle_mean_absolute_slip_degrees": 2.8642400116916247,
+  "optimal_duration_shorter_count": 54,
+  "optimal_duration_longer_count": 0,
+  "mean_optimal_duration_change_milliseconds": -76.30208333333334,
+  "verification": {
+    "all_128_half_second_endpoints_match_previous_reports": true,
+    "three_one_second_endpoints_match_tick_by_tick_rollouts": true,
+    "maximum_endpoint_error_kmh": 1e-10
+  },
+  "limitations": [
+    "Exhaustive best is among the same 90 constant hold durations, not all control sequences.",
+    "This is a horizon audit on existing evaluation states, not an independent retraining or new held-out performance claim.",
+    "Original Orbit and uninterrupted native nitro are retained; no parameters or model weights changed."
+  ]
+}

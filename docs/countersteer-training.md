@@ -42,6 +42,20 @@ All speeds and regrets include **all 64 paired test states**, with no alignment 
 
 Only two short training seeds were tested. This is evidence for a useful isolated duration policy, not convergence, full-corner driving or optimal lap times. See [current aggregate evidence](evidence/orbit-countersteer-duration-v3.json). Detailed reports, weights, initial conditions and replay JSON remain private under ignored `.local/runs/orbit-countersteer-speed-{42,43}/`.
 
+## One-second release-horizon audit
+
+Without retraining, extend every candidate by another 30 neutral physical ticks. The measurement is exactly **1s after both controls are released**, not 1s after a native phase transition. Compare the existing policies against all 90 durations on the same 64 states, retaining original Orbit and uninterrupted nitro.
+
+| Controller | Mean speed at release +1s | Mean gap to +1s best | Maximum gap | Mean absolute slip |
+| --- | --- | --- | --- | --- |
+| Existing seed 42 policy | 263.095km/h | 0.656km/h | 2.773km/h | 4.24° |
+| Existing seed 43 policy | 263.100km/h | 0.651km/h | 2.773km/h | 4.20° |
+| Per-state exhaustive +1s optimum | 263.751km/h | 0 | 0 | 2.86° |
+
+The 0.5s optimum is **not generally the 1s optimum**: 54/64 states prefer a shorter hold at +1s, with 10 unchanged and none longer. The average optimal hold shortens by 76.3ms across all states. Even the exhaustive 0.5s-optimal actions lose a mean 0.723km/h (maximum 3.030km/h) to the +1s optimum. Existing learned policies exactly match the +1s best in only 2/64 and 3/64 cases; they remain close, not strictly maximal.
+
+This audit reproduces all 128 previous 0.5s endpoints and independently checks three extended endpoints with individual native ticks. It uses existing evaluation states for a new horizon diagnostic; it is not new held-out validation or a 1s-trained policy. See [audit evidence](evidence/countersteer-one-second-audit.json). The training objective remains 0.5s pending a requested change.
+
 ## Reproduce and use
 
 ```sh
