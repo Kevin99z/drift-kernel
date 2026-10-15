@@ -30,7 +30,7 @@ bool keepDrift(const State& s,const Input& input,const Parameters& p,
                const Telemetry& k,double dt,bool previousRatios=false) {
   const double b=previousRatios?s.previousSideSlip:k.sideSlip;
   const double ratio=previousRatios?s.previousVelocityRatio:velocityRatio(k);
-  if(ratio>1.350000023841858)return true;
+  if(ratio>driftSustainRatio)return true;
   const double angle=foldedAngle(k.slipAngle);
   bool keep=false;
   if(angle>p.exitAngle)keep=input.steer!=0

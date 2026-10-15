@@ -32,7 +32,7 @@ class TrainingCallback(BaseCallback):
         for done, info in zip(self.locals['dones'], self.locals['infos']):
             if done:
                 self.episodes.append({k: info.get(k) for k in ('stage', 'is_success', 'reason', 'elapsed_seconds',
-                                                              'progress_metres', 'lap_seconds', 'nitro_used', 'small_boost_used')})
+                                                              'progress_metres', 'lap_seconds', 'nitro_used', 'small_boost_used', 'nitro_active_seconds', 'nitro_inactive_seconds', 'reward_totals')})
                 if self.curriculum:
                     new = self.curriculum.record(info['stage'], info['is_success'])
                     if new:
@@ -45,7 +45,7 @@ def implementation_hash():
     digest = hashlib.sha256()
     paths = ['include/driftkernel/kernel.hpp', 'src/kernel.cpp', 'src/dynamics.cpp',
              'src/boost.cpp', 'src/contact.cpp', 'bindings/python/module.cpp',
-             'python/drift_kernel/env.py', 'python/drift_kernel/course.py']
+             'python/drift_kernel/env.py', 'python/drift_kernel/course.py', 'python/drift_kernel/rewards.py']
     for name in paths:
         path = root / name
         if not path.is_file():
@@ -59,7 +59,8 @@ def evaluate(model, config, stage, episodes, seed, output):
     env = DriftEnv(config, stage=stage)
     results, first_frames = [], []
     for episode in range(episodes):
-        obs, info = env.reset(seed=seed + episode, options={'randomize': False})
+        obs, info = env.reset(seed=seed + episode, options={'randomize': False,
+                              'corner_index': episode % max(1, len(env.course.right_angle_corners))})
         frames = [frame(env.state, info)]
         while True:
             action, _ = model.predict(obs, deterministic=True)
@@ -86,12 +87,12 @@ def main():
     parser.add_argument('--output', type=Path, default=Path('.local/runs/smoke'))
     parser.add_argument('--steps', type=int, default=16384)
     parser.add_argument('--envs', type=int, default=4)
-    parser.add_argument('--stage', choices=['auto', 'straight', 'corner', 'full'], default='auto')
+    parser.add_argument('--stage', choices=['auto', 'straight', 'corner', 'right_angle', 'full'], default='auto')
     parser.add_argument('--vec-env', choices=['dummy', 'subproc'], default='dummy')
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--threads', type=int, default=2)
     parser.add_argument('--eval-episodes', type=int, default=2)
-    parser.add_argument('--eval-stage', choices=['straight', 'corner', 'full'])
+    parser.add_argument('--eval-stage', choices=['straight', 'corner', 'right_angle', 'full'])
     parser.add_argument('--resume', type=Path)
     parser.add_argument('--eval-only', action='store_true')
     args = parser.parse_args()

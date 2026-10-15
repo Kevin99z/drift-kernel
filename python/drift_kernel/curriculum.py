@@ -3,7 +3,7 @@ from collections import deque
 
 
 class Curriculum:
-    stages = ('straight', 'corner', 'full')
+    stages = ('straight', 'corner', 'right_angle', 'full')
 
     def __init__(self, stage='straight', window=32, threshold=.8):
         if stage not in self.stages or window < 1 or not 0 < threshold <= 1:

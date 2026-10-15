@@ -1,0 +1,345 @@
+{
+  "date": "2026-10-15",
+  "scope": "Warm-start right-angle segments, not a full-lap or desired-drift mastery claim",
+  "verification": {
+    "python_tests_passed": 43,
+    "native_tests_passed": 2,
+    "private_ts_python_traces": 11,
+    "private_ts_python_steps": 8074
+  },
+  "native_original_profile_instantaneous_probes": [
+    {
+      "speed_metres_per_second": 15.0,
+      "minimum_degrees": 5.142764648221697,
+      "below_phase": "grip",
+      "above_phase": "released"
+    },
+    {
+      "speed_metres_per_second": 20.0,
+      "minimum_degrees": 3.8616074776671767,
+      "below_phase": "grip",
+      "above_phase": "released"
+    },
+    {
+      "speed_metres_per_second": 30.0,
+      "minimum_degrees": 2.576571875711404,
+      "below_phase": "grip",
+      "above_phase": "released"
+    },
+    {
+      "speed_metres_per_second": 40.0,
+      "minimum_degrees": 1.932998879979321,
+      "below_phase": "grip",
+      "above_phase": "released"
+    },
+    {
+      "speed_metres_per_second": 60.0,
+      "minimum_degrees": 1.2889375829426726,
+      "below_phase": "grip",
+      "above_phase": "released"
+    },
+    {
+      "speed_metres_per_second": 80.0,
+      "minimum_degrees": 0.966774535271503,
+      "below_phase": "grip",
+      "above_phase": "released"
+    }
+  ],
+  "training": {
+    "schema": 2,
+    "config_hash": "b80764cc5c4d016c554d16280e6c7b7fc87c2cf011ac8cf4266999d2c9600f73",
+    "implementation_hash": "8ab1dcf153c23abf400c27bb5beec436153a14c4022a7ede3eeda2b25232e036",
+    "course_hash": "c773457db908fa6a40942427f9d10ea2ff6580602825db32edec0a12fabb8c08",
+    "observation_schema": 3,
+    "reward_version": 2,
+    "physics_hz": 60,
+    "decision_hz": 20,
+    "seed": 42,
+    "final_stage": "right_angle",
+    "model_timesteps": 65536,
+    "training_wall_seconds": 80.39776874997187,
+    "versions": {
+      "torch": "2.14.1",
+      "gymnasium": "1.4.0",
+      "stable-baselines3": "2.9.0",
+      "numpy": "2.3.5",
+      "pybind11": "3.1.0"
+    }
+  },
+  "fixed_start_evaluation": {
+    "stage": "right_angle",
+    "episodes": 4,
+    "success_rate": 1.0,
+    "formal_full_lap_evaluation": false,
+    "results": [
+      {
+        "target_corner_index": 0,
+        "is_success": true,
+        "elapsed_seconds": 8.883333333333354,
+        "reason": "segment_complete",
+        "collisions": 3,
+        "nitro_active_seconds": 2.9333333333333673,
+        "nitro_inactive_seconds": 5.949999999999987,
+        "corner_drift_reward": 0.0
+      },
+      {
+        "target_corner_index": 1,
+        "is_success": true,
+        "elapsed_seconds": 8.883333333333354,
+        "reason": "segment_complete",
+        "collisions": 3,
+        "nitro_active_seconds": 2.9333333333333673,
+        "nitro_inactive_seconds": 5.949999999999987,
+        "corner_drift_reward": 0.0
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": true,
+        "elapsed_seconds": 8.883333333333354,
+        "reason": "segment_complete",
+        "collisions": 3,
+        "nitro_active_seconds": 2.9333333333333673,
+        "nitro_inactive_seconds": 5.949999999999987,
+        "corner_drift_reward": 0.0
+      },
+      {
+        "target_corner_index": 1,
+        "is_success": true,
+        "elapsed_seconds": 8.883333333333354,
+        "reason": "segment_complete",
+        "collisions": 3,
+        "nitro_active_seconds": 2.9333333333333673,
+        "nitro_inactive_seconds": 5.949999999999987,
+        "corner_drift_reward": 0.0
+      }
+    ]
+  },
+  "last_32_random_training_successes": 32,
+  "limitation": "Fixed starts pass but held-out random starts pass only 3/20; collisions and zero corner_drift bonus show neither robust corner driving nor the target small-angle out-in-out technique is learned.",
+  "held_out_random_evaluation": {
+    "episodes": 20,
+    "successes": 3,
+    "results": [
+      {
+        "target_corner_index": 1,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 5,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20000
+      },
+      {
+        "target_corner_index": 1,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 5,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20001
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 5,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20002
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 5,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20003
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 4,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20004
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 4,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20005
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 5,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20006
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": true,
+        "elapsed_seconds": 9.066666666666697,
+        "reason": "segment_complete",
+        "collisions": 4,
+        "nitro_active_seconds": 2.9666666666667103,
+        "nitro_inactive_seconds": 6.099999999999986,
+        "corner_drift_reward": 0.0,
+        "seed": 20007
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 5,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20008
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 5,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20009
+      },
+      {
+        "target_corner_index": 1,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 4,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20010
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 5,
+        "nitro_active_seconds": 2.250000000000279,
+        "nitro_inactive_seconds": 12.750000000000046,
+        "corner_drift_reward": 0.0,
+        "seed": 20011
+      },
+      {
+        "target_corner_index": 1,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 4,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20012
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 5,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20013
+      },
+      {
+        "target_corner_index": 1,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 5,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20014
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 5,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20015
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": true,
+        "elapsed_seconds": 9.033333333333362,
+        "reason": "segment_complete",
+        "collisions": 4,
+        "nitro_active_seconds": 2.9333333333333753,
+        "nitro_inactive_seconds": 6.099999999999986,
+        "corner_drift_reward": 0.0,
+        "seed": 20016
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 5,
+        "nitro_active_seconds": 2.200000000000278,
+        "nitro_inactive_seconds": 12.800000000000047,
+        "corner_drift_reward": 0.0,
+        "seed": 20017
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": true,
+        "elapsed_seconds": 9.000000000000027,
+        "reason": "segment_complete",
+        "collisions": 3,
+        "nitro_active_seconds": 3.05000000000004,
+        "nitro_inactive_seconds": 5.949999999999987,
+        "corner_drift_reward": 0.0,
+        "seed": 20018
+      },
+      {
+        "target_corner_index": 0,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 5,
+        "nitro_active_seconds": 2.469136006766348e-13,
+        "nitro_inactive_seconds": 15.000000000000078,
+        "corner_drift_reward": 0.0,
+        "seed": 20019
+      }
+    ]
+  }
+}

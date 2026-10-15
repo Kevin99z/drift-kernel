@@ -23,5 +23,7 @@ def _load_native():
     return module
 
 
-Simulation = _load_native().Simulation
-__all__ = ["Simulation"]
+_native = _load_native()
+Simulation = _native.Simulation
+drift_sustain_ratio = _native.drift_sustain_ratio
+__all__ = ["Simulation", "drift_sustain_ratio"]

@@ -11,7 +11,10 @@ class CurriculumTests(unittest.TestCase):
         self.assertEqual(c.stage, 'corner')
         for _ in range(4):
             self.assertIsNone(c.record('corner', True))
-        self.assertEqual(c.record('corner', True), 'full')
+        self.assertEqual(c.record('corner', True), 'right_angle')
+        for _ in range(4):
+            self.assertIsNone(c.record('right_angle', True))
+        self.assertEqual(c.record('right_angle', True), 'full')
         for _ in range(10):
             self.assertIsNone(c.record('full', True))
 

@@ -11,6 +11,8 @@
 #include <vector>
 namespace driftkernel {
 constexpr double pi=3.141592653589793238462643383279502884;
+// Existing mature-drift velocity-ratio cutoff, shared with RL feasibility checks.
+constexpr double driftSustainRatio=1.350000023841858;
 struct Vec2 { double x=0,z=0; };
 using V3=std::array<double,3>;
 struct CurveKey { double time=0,value=0,inSlope=0,outSlope=0; };

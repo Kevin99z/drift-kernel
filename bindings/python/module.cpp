@@ -259,6 +259,7 @@ public:
 }
 PYBIND11_MODULE(_native,m) {
  m.doc()="Persistent owned DriftKernel simulation; double precision C++ physics";
+ m.attr("drift_sustain_ratio")=driftSustainRatio;
  py::class_<Simulation>(m,"Simulation")
   .def(py::init<py::dict,py::handle,py::handle,py::handle,py::handle>(),
        py::arg("config"),py::arg("triangles")=py::none(),py::arg("layers")=py::list(),

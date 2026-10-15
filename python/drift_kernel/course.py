@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import math
+from functools import cached_property
 
 import numpy as np
 
@@ -161,6 +162,16 @@ class Course:
                    length, 10.0, _readonly(np.arange(gate_count) * length / gate_count),
                    (0.0, -250.0, math.pi / 2), _readonly(cumulative),
                    _readonly(edges), _readonly(lengths), tuple(triangles), floor_count)
+
+    @cached_property
+    def right_angle_corners(self) -> tuple[tuple[float, float], ...]:
+        """Arclength/native signed heading change at geometric 80–100° corners."""
+        headings = np.arctan2(self._edges[:, 0], self._edges[:, 1])
+        changes = headings - np.roll(headings, 1)
+        turns = np.arctan2(np.sin(changes), np.cos(changes))
+        indices = np.flatnonzero((np.abs(turns) >= math.radians(80)) &
+                                 (np.abs(turns) <= math.radians(100)))
+        return tuple((float(self._s[i]), float(turns[i])) for i in indices)
 
     @property
     def triangles(self) -> list[float]:
