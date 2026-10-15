@@ -5,11 +5,48 @@ from .native import drift_sustain_ratio
 
 NO_NITRO_PER_SECOND = .25
 CORNER_DRIFT_PER_METRE = .02
+CORNER_GATHER_PER_TANK = 2.
+CORNER_GATHER_MAX_TANKS = 2.
+CORNER_GATHER_TANKS_PER_METRE = .04
 CORNER_ZONE_METRES = 35.
 APEX_ZONE_METRES = 10.
 SLIP_MARGIN_RADIANS = math.radians(2)
 SLIP_WINDOW_RADIANS = math.radians(12)
-REWARD_KEYS = ('progress', 'time', 'no_nitro', 'corner_drift', 'reverse', 'collision', 'finish', 'failure')
+REWARD_KEYS = ('progress', 'time', 'no_nitro', 'corner_drift', 'corner_gather', 'reverse', 'collision', 'finish', 'failure')
+
+
+def sharp_corner_gather_credit(course, projection, previous, state, params, credit, moved, paid):
+    """New usable tank-equivalents at a legal, forward, first-visited corner step.
+
+    Caller validates route movement before this query and owns per-corner budgets.
+    Pending/gauge/collected potential avoids paying twice on native settlement.
+    Stock/usage are deliberately excluded from the potential: gifts/spending
+    never count as earning. Full-slot and wasted gathering earns nothing.
+    """
+    if credit <= 0 or moved <= 0 or not previous['grounded'] or not state['grounded']:
+        return None, 0.
+    vx, vz = state['velocity']['x'], state['velocity']['z']
+    if vx * math.sin(projection.heading) + vz * math.cos(projection.heading) <= 0:
+        return None, 0.
+    used = state['nitroUsed'] - previous['nitroUsed']
+    if ((previous['nitroStock'] >= params['nitroSlots'] and used <= 0)
+            or state['nitroWasted'] > previous['nitroWasted']):
+        return None, 0.
+    capacity = params['driftMaxGauge'] - params['driftGaugeMinus']
+
+    def carried(s):
+        return min(capacity, max(0., s['nitroGauge'] + max(0., s['nitroPending']))) / capacity
+
+    earned = state['nitroCollected'] - previous['nitroCollected'] + carried(state) - carried(previous)
+    if earned <= 0:
+        return None, 0.
+    for i, (s, _) in enumerate(course.right_angle_corners):
+        offset = (projection.s - s + course.length / 2) % course.length - course.length / 2
+        if abs(offset) <= CORNER_ZONE_METRES:
+            tanks = min(earned, CORNER_GATHER_TANKS_PER_METRE * min(credit, moved),
+                        max(0., CORNER_GATHER_MAX_TANKS - paid[i]))
+            return i, tanks
+    return None, 0.
 
 
 def minimum_sustain_angle(speed):

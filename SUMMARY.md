@@ -14,7 +14,7 @@ DriftKernel is a standalone C++17 static-world, three-dimensional arcade vehicle
 - `bindings/python/module.cpp`: persistent pybind11 simulations with owned world/state and GIL-safe stepping.
 - `python/drift_kernel/course.py`: immutable authored rectangle with sharp/rounded corners, road/wall triangles and finite gates.
 - `python/drift_kernel/env.py`: Gymnasium inputs, structured observations, anti-farming progress rewards, time/lap logic and snapshots.
-- `python/drift_kernel/rewards.py`: actual nitro-time cost and speed-feasible small-angle out-in-out shaping at sharp bends.
+- `python/drift_kernel/rewards.py`: actual nitro-time cost, non-duplicated corner gathering and speed-feasible small-angle out-in-out shaping at sharp bends.
 - `python/drift_kernel/curriculum.py`: episode-boundary advancement and resumable success windows.
 - `python/drift_kernel/train.py`: CPU PPO train/resume/evaluate, versioned checkpoint manifests and run reports.
 - `python/drift_kernel/replay.py`: standalone top-down native-state replay.
@@ -57,6 +57,9 @@ Episode-boundary tasks: 60m straight, 180m rounded-corner segment, 140m targeted
 
 ### Small-angle drag drift
 The car remains in native released-drift state after the protection period. Its instantaneous minimum sustainable slip depends on speed through the native velocity-ratio cutoff. Reward favors a small safety margin above that boundary and an outer-entry/inner-apex/outer-exit line; time without nitro incurs a separate cost.
+
+### Corner gathering
+New useful gauge, pending gauge and collected bottles form a continuous earned-tank potential. Its increase earns bounded credit during new forward corner progress. Settlement and bottle spending do not pay twice. A per-corner episode budget prevents indefinite gathering rewards and is included in observations and snapshots.
 
 ### Progress ledger
 An unwrapped legal route coordinate and high-water mark; traversing credited sections again does not earn positive progress reward. Full-lap completion additionally requires ordered forward gates.

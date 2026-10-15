@@ -12,7 +12,8 @@ import numpy as np
 
 from .course import Course
 from .native import Simulation
-from .rewards import (REWARD_KEYS, NO_NITRO_PER_SECOND, nitro_inactive_penalty, sharp_corner_drift_bonus)
+from .rewards import (REWARD_KEYS, NO_NITRO_PER_SECOND, CORNER_GATHER_PER_TANK, CORNER_GATHER_MAX_TANKS,
+                      nitro_inactive_penalty, sharp_corner_drift_bonus, sharp_corner_gather_credit)
 
 
 @dataclass
@@ -34,8 +35,8 @@ STAGES = {
     'full': {'goal': None, 'start_s': 0.0, 'speed': 0.0, 'seconds': 120.0},
 }
 PHASES = ('grip', 'trigger', 'slip', 'held', 'released')
-OBSERVATION_SCHEMA_VERSION = 3
-REWARD_VERSION = 2
+OBSERVATION_SCHEMA_VERSION = 4
+REWARD_VERSION = 3
 ACTION_SCHEMA = ('steer_left_neutral_right', 'brake', 'drift', 'nitrogen', 'small_boost')
 
 
@@ -91,6 +92,7 @@ class DriftEnv(gym.Env):
         self.collisions = 0
         self.reward_totals = dict.fromkeys(REWARD_KEYS, 0.)
         self.reward_components = dict.fromkeys(REWARD_KEYS, 0.)
+        self.corner_gather_paid = [0.] * len(self.course.right_angle_corners)
         self._stage_limit = STAGES[stage]['seconds']
         features = self._features()
         self.observation_names = tuple(features)
@@ -152,6 +154,7 @@ class DriftEnv(gym.Env):
         self.collisions = 0
         self.reward_totals = dict.fromkeys(REWARD_KEYS, 0.)
         self.reward_components = dict.fromkeys(REWARD_KEYS, 0.)
+        self.corner_gather_paid = [0.] * len(self.course.right_angle_corners)
         self.lap_seconds = None
         self._done = False
         return self._observation(), self._info()
@@ -207,6 +210,11 @@ class DriftEnv(gym.Env):
             components['corner_drift'] += sharp_corner_drift_bonus(
                 self.course, projected, old, self.state, credit, moved, command['drift'],
                 trigger + params['minDriftDuration'], params['exitDriftSpeed'])
+            corner, tanks = sharp_corner_gather_credit(
+                self.course, projected, old, self.state, params, credit, moved, self.corner_gather_paid)
+            if corner is not None:
+                self.corner_gather_paid[corner] += tanks
+                components['corner_gather'] += CORNER_GATHER_PER_TANK * tanks
             # Repeated reversing cannot regain progress credit; it still consumes time.
             components['reverse'] -= max(0.0, -delta) / 20.0
             speed_old = math.hypot(old['velocity']['x'], old['velocity']['z'])
@@ -274,6 +282,11 @@ class DriftEnv(gym.Env):
              'progress_debt': (self.ledger.high_water - self.ledger.position) / 100,
              'route_sin': math.sin(self.projection.s / self.course.length * 2 * math.pi),
              'route_cos': math.cos(self.projection.s / self.course.length * 2 * math.pi)}
+        corners = self.course.right_angle_corners
+        nearest = min(range(len(corners)), key=lambda i: abs(
+            (self.projection.s - corners[i][0] + self.course.length / 2) % self.course.length - self.course.length / 2)) if corners else None
+        f['corner_gather_budget_remaining'] = ((CORNER_GATHER_MAX_TANKS - self.corner_gather_paid[nearest])
+                                                / CORNER_GATHER_MAX_TANKS if nearest is not None else 0.)
         goal = STAGES[self.stage]['goal'] or self.course.length
         f['goal_remaining'] = (goal - self.ledger.position) / self.course.length
         f['episode_seconds'] = self.elapsed / 120
@@ -324,6 +337,7 @@ class DriftEnv(gym.Env):
                 'collisions': self.collisions, 'nitro_used': self.state['nitroUsed'],
                 'small_boost_used': self.state['smallBoostUsed'],
                 'reward_components': self.reward_components.copy(), 'reward_totals': self.reward_totals.copy(),
+                'corner_gather_tanks_rewarded': self.corner_gather_paid.copy(),
                 'nitro_inactive_seconds': -self.reward_totals['no_nitro'] / NO_NITRO_PER_SECOND,
                 'nitro_active_seconds': max(0., self.elapsed + self.reward_totals['no_nitro'] / NO_NITRO_PER_SECOND)}
 
@@ -337,6 +351,7 @@ class DriftEnv(gym.Env):
                               'lap_seconds': self.lap_seconds, 'collisions': self.collisions,
                               'done': self._done, 'stage_limit': self._stage_limit,
                               'reward_components': self.reward_components, 'reward_totals': self.reward_totals,
+                              'corner_gather_paid': self.corner_gather_paid,
                               'rng': self.np_random.bit_generator.state})
 
     def restore(self, saved: dict) -> None:
@@ -366,6 +381,10 @@ class DriftEnv(gym.Env):
         for field in ('reward_components', 'reward_totals'):
             if set(data[field]) != set(REWARD_KEYS) or not all(math.isfinite(v) for v in data[field].values()):
                 raise ValueError('Invalid saved reward bookkeeping')
+        paid = data['corner_gather_paid']
+        if (not isinstance(paid, list) or len(paid) != len(self.course.right_angle_corners)
+                or not all(math.isfinite(v) and 0 <= v <= CORNER_GATHER_MAX_TANKS for v in paid)):
+            raise ValueError('Invalid saved corner gathering budget')
         # All Python-side data is checked before the native atomic restore.
         self.sim.restore(data['state'])
         self.state = self.sim.snapshot()
@@ -377,6 +396,7 @@ class DriftEnv(gym.Env):
         self.gates_passed, self.lap_seconds, self.collisions = data['gates_passed'], data['lap_seconds'], data['collisions']
         self._done, self._stage_limit = data['done'], data['stage_limit']
         self.reward_components, self.reward_totals = data['reward_components'], data['reward_totals']
+        self.corner_gather_paid = paid
         self.np_random = rng
 
     def close(self):

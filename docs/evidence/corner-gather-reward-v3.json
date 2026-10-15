@@ -1,0 +1,296 @@
+{
+  "date": "2026-10-15",
+  "scope": "Reward-v3 right-angle warm-start smoke; no optimal-drift mastery claim",
+  "verification": {
+    "python_tests": 49,
+    "native_tests": 2,
+    "private_ts_python_traces": 11,
+    "private_ts_python_steps": 8074
+  },
+  "training": {
+    "schema": 2,
+    "config_hash": "b80764cc5c4d016c554d16280e6c7b7fc87c2cf011ac8cf4266999d2c9600f73",
+    "implementation_hash": "b9f4d7da488cbf2826800de857e70d2d24481520fcb3c7daad04e5a08af504b0",
+    "course_hash": "c773457db908fa6a40942427f9d10ea2ff6580602825db32edec0a12fabb8c08",
+    "observation_schema": 4,
+    "reward_version": 3,
+    "seed": 42,
+    "model_timesteps": 65536,
+    "training_wall_seconds": 77.5401497920393
+  },
+  "training_episodes": 395,
+  "training_episodes_with_gather_bonus": 395,
+  "fixed_start_evaluation": {
+    "successes": 2,
+    "episodes": 4,
+    "one_result_per_corner": [
+      {
+        "target_corner_index": 0,
+        "is_success": true,
+        "elapsed_seconds": 6.3166666666666496,
+        "reason": "segment_complete",
+        "collisions": 3,
+        "nitro_active_seconds": 3.3999999999999853,
+        "reward_totals": {
+          "progress": 14.053417549902358,
+          "time": -1.2633333333333343,
+          "no_nitro": -0.7291666666666661,
+          "corner_drift": 0.0,
+          "corner_gather": 0.7509941975254567,
+          "reverse": -0.3600073341101677,
+          "collision": -2.801300739295393,
+          "finish": 20.0,
+          "failure": 0.0
+        }
+      },
+      {
+        "target_corner_index": 1,
+        "is_success": false,
+        "elapsed_seconds": 15.000000000000325,
+        "reason": "time_limit",
+        "collisions": 1,
+        "nitro_active_seconds": 3.4000000000002952,
+        "reward_totals": {
+          "progress": 4.067859309751567,
+          "time": -2.99999999999998,
+          "no_nitro": -2.9000000000000075,
+          "corner_drift": 0.0,
+          "corner_gather": 0.2137866928680794,
+          "reverse": -0.30803885756108684,
+          "collision": -1.4736211791751095,
+          "finish": 0.0,
+          "failure": 0.0
+        }
+      }
+    ]
+  },
+  "held_out_evaluation": {
+    "successes": 13,
+    "episodes": 20,
+    "results": [
+      {
+        "seed": 20000,
+        "target_corner_index": 1,
+        "is_success": false,
+        "reason": "time_limit",
+        "elapsed_seconds": 15.000000000000325,
+        "corner_gather_reward": 0.6280464511896042,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 0.0,
+        "nitro_active_seconds": 3.4000000000002952
+      },
+      {
+        "seed": 20001,
+        "target_corner_index": 1,
+        "is_success": false,
+        "reason": "time_limit",
+        "elapsed_seconds": 15.000000000000325,
+        "corner_gather_reward": 0.6092320944029715,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 0.0,
+        "nitro_active_seconds": 3.4000000000002952
+      },
+      {
+        "seed": 20002,
+        "target_corner_index": 0,
+        "is_success": false,
+        "reason": "time_limit",
+        "elapsed_seconds": 15.000000000000325,
+        "corner_gather_reward": 0.20864795559089258,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 0.0,
+        "nitro_active_seconds": 3.4000000000002952
+      },
+      {
+        "seed": 20003,
+        "target_corner_index": 0,
+        "is_success": true,
+        "reason": "segment_complete",
+        "elapsed_seconds": 11.650000000000158,
+        "corner_gather_reward": 0.5085766278490216,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 1.0,
+        "nitro_active_seconds": 5.816666666666838
+      },
+      {
+        "seed": 20004,
+        "target_corner_index": 0,
+        "is_success": true,
+        "reason": "segment_complete",
+        "elapsed_seconds": 11.883333333333503,
+        "corner_gather_reward": 0.5649109918525766,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 1.0,
+        "nitro_active_seconds": 5.183333333333519
+      },
+      {
+        "seed": 20005,
+        "target_corner_index": 0,
+        "is_success": true,
+        "reason": "segment_complete",
+        "elapsed_seconds": 10.050000000000079,
+        "corner_gather_reward": 0.506250362745708,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 1.0,
+        "nitro_active_seconds": 5.616666666666753
+      },
+      {
+        "seed": 20006,
+        "target_corner_index": 0,
+        "is_success": true,
+        "reason": "segment_complete",
+        "elapsed_seconds": 7.699999999999978,
+        "corner_gather_reward": 0.6843082417808606,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 0.0,
+        "nitro_active_seconds": 3.3999999999999853
+      },
+      {
+        "seed": 20007,
+        "target_corner_index": 0,
+        "is_success": true,
+        "reason": "segment_complete",
+        "elapsed_seconds": 10.200000000000086,
+        "corner_gather_reward": 0.414620453980332,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 1.0,
+        "nitro_active_seconds": 5.533333333333428
+      },
+      {
+        "seed": 20008,
+        "target_corner_index": 0,
+        "is_success": true,
+        "reason": "segment_complete",
+        "elapsed_seconds": 11.800000000000166,
+        "corner_gather_reward": 0.6094453425194739,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 1.0,
+        "nitro_active_seconds": 4.71666666666685
+      },
+      {
+        "seed": 20009,
+        "target_corner_index": 0,
+        "is_success": false,
+        "reason": "time_limit",
+        "elapsed_seconds": 15.000000000000325,
+        "corner_gather_reward": 0.3960168148900359,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 0.0,
+        "nitro_active_seconds": 3.4000000000002952
+      },
+      {
+        "seed": 20010,
+        "target_corner_index": 1,
+        "is_success": true,
+        "reason": "segment_complete",
+        "elapsed_seconds": 5.149999999999987,
+        "corner_gather_reward": 0.5439978856505434,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 0.0,
+        "nitro_active_seconds": 1.0999999999999934
+      },
+      {
+        "seed": 20011,
+        "target_corner_index": 0,
+        "is_success": false,
+        "reason": "time_limit",
+        "elapsed_seconds": 15.000000000000325,
+        "corner_gather_reward": 0.3508672494205373,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 0.0,
+        "nitro_active_seconds": 3.4000000000002952
+      },
+      {
+        "seed": 20012,
+        "target_corner_index": 1,
+        "is_success": true,
+        "reason": "segment_complete",
+        "elapsed_seconds": 6.333333333333316,
+        "corner_gather_reward": 0.6022497607067944,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 0.0,
+        "nitro_active_seconds": 3.3999999999999853
+      },
+      {
+        "seed": 20013,
+        "target_corner_index": 0,
+        "is_success": false,
+        "reason": "time_limit",
+        "elapsed_seconds": 15.000000000000325,
+        "corner_gather_reward": 0.5930928736483487,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 0.0,
+        "nitro_active_seconds": 3.4000000000002952
+      },
+      {
+        "seed": 20014,
+        "target_corner_index": 1,
+        "is_success": true,
+        "reason": "segment_complete",
+        "elapsed_seconds": 8.18333333333332,
+        "corner_gather_reward": 0.7071227642397935,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 0.0,
+        "nitro_active_seconds": 1.1000000000000032
+      },
+      {
+        "seed": 20015,
+        "target_corner_index": 0,
+        "is_success": false,
+        "reason": "time_limit",
+        "elapsed_seconds": 15.000000000000325,
+        "corner_gather_reward": 0.6127054723594222,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 0.0,
+        "nitro_active_seconds": 3.4000000000002952
+      },
+      {
+        "seed": 20016,
+        "target_corner_index": 0,
+        "is_success": true,
+        "reason": "segment_complete",
+        "elapsed_seconds": 6.799999999999981,
+        "corner_gather_reward": 0.4438285281409937,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 0.0,
+        "nitro_active_seconds": 3.3999999999999853
+      },
+      {
+        "seed": 20017,
+        "target_corner_index": 0,
+        "is_success": true,
+        "reason": "segment_complete",
+        "elapsed_seconds": 12.450000000000198,
+        "corner_gather_reward": 0.6327261043922141,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 1.0,
+        "nitro_active_seconds": 6.80000000000021
+      },
+      {
+        "seed": 20018,
+        "target_corner_index": 0,
+        "is_success": true,
+        "reason": "segment_complete",
+        "elapsed_seconds": 9.650000000000059,
+        "corner_gather_reward": 1.0893372351114414,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 1.0,
+        "nitro_active_seconds": 5.400000000000066
+      },
+      {
+        "seed": 20019,
+        "target_corner_index": 0,
+        "is_success": true,
+        "reason": "segment_complete",
+        "elapsed_seconds": 11.533333333333486,
+        "corner_gather_reward": 0.9548937182018146,
+        "corner_drift_reward": 0.0,
+        "nitro_collected": 1.0,
+        "nitro_active_seconds": 5.533333333333499
+      }
+    ],
+    "episodes_with_new_bottles": 8,
+    "episodes_with_small_angle_bonus": 0
+  },
+  "limitation": "Corner gathering earns dense partial-gauge credit, but reliable completion and small-angle out-in-out mastery are not established."
+}
