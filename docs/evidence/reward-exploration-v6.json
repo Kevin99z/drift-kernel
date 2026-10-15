@@ -1,0 +1,46 @@
+{
+  "status": "Historical diagnostic; actual-input release guard fixed, but sustain-angle shaping still incorrect. Superseded by rewardv7. Do not use angle metrics or these checkpoints as current policy.",
+  "test_seeds": [
+    23000,
+    23039
+  ],
+  "controller_temperature": 0.5,
+  "runs": [
+    {
+      "preset": "gather",
+      "training_seed": 42,
+      "training_steps": 65536,
+      "successes": 40,
+      "episodes": 40,
+      "mean_capped_seconds": 7.333672691594885,
+      "implementation_hash": "d724847a34b71cabf5388537717b5b0ed38c3095f6c10461f77ac46a3f4a1b8d"
+    },
+    {
+      "preset": "gather",
+      "training_seed": 43,
+      "training_steps": 65536,
+      "successes": 40,
+      "episodes": 40,
+      "mean_capped_seconds": 7.130120014826868,
+      "implementation_hash": "d724847a34b71cabf5388537717b5b0ed38c3095f6c10461f77ac46a3f4a1b8d"
+    },
+    {
+      "preset": "dense_wall",
+      "training_seed": 42,
+      "training_steps": 65536,
+      "successes": 39,
+      "episodes": 40,
+      "mean_capped_seconds": 6.803697547436712,
+      "implementation_hash": "d724847a34b71cabf5388537717b5b0ed38c3095f6c10461f77ac46a3f4a1b8d"
+    },
+    {
+      "preset": "dense_wall",
+      "training_seed": 43,
+      "training_steps": 65536,
+      "successes": 39,
+      "episodes": 40,
+      "mean_capped_seconds": 8.858104754477427,
+      "implementation_hash": "d724847a34b71cabf5388537717b5b0ed38c3095f6c10461f77ac46a3f4a1b8d"
+    }
+  ]
+}

@@ -13,7 +13,8 @@ import numpy as np
 from .course import Course
 from .native import Simulation
 from .rewards import (REWARD_KEYS, NO_NITRO_PER_SECOND, CORNER_GATHER_PER_TANK, CORNER_GATHER_MAX_TANKS,
-                      nitro_inactive_penalty, sharp_corner_drift_bonus, sharp_corner_gather_credit)
+                      nitro_inactive_penalty, sharp_corner_drift_bonus, sharp_corner_gather_credit, REWARD_PRESETS,
+                      exploration_bonuses, drift_hold_cost, wall_proximity_cost)
 
 
 @dataclass
@@ -31,12 +32,12 @@ class ProgressLedger:
 STAGES = {
     'straight': {'goal': 60.0, 'start_s': 0.0, 'speed': 0.0, 'seconds': 12.0},
     'corner': {'goal': 180.0, 'start_s': 50.0, 'speed': 20.0, 'seconds': 30.0},
-    'right_angle': {'goal': 140.0, 'start_s': None, 'speed': 35.0, 'seconds': 15.0},
+    'right_angle': {'goal': 250.0, 'start_s': None, 'speed': 35.0, 'seconds': 20.0, 'exit_distance': 180.0},
     'full': {'goal': None, 'start_s': 0.0, 'speed': 0.0, 'seconds': 120.0},
 }
 PHASES = ('grip', 'trigger', 'slip', 'held', 'released')
 OBSERVATION_SCHEMA_VERSION = 4
-REWARD_VERSION = 3
+REWARD_VERSION = 7
 ACTION_SCHEMA = ('steer_left_neutral_right', 'brake', 'drift', 'nitrogen', 'small_boost')
 
 
@@ -50,7 +51,7 @@ class DriftEnv(gym.Env):
     metadata = {'render_modes': []}
 
     def __init__(self, config: dict, course: Course | None = None, stage: str = 'full',
-                 physics_hz: int = 60, decision_hz: int = 20, max_seconds: float | None = None):
+                 physics_hz: int = 60, decision_hz: int = 20, max_seconds: float | None = None, reward_preset: str = 'gather'):
         super().__init__()
         if stage not in STAGES:
             raise ValueError(f'Unknown curriculum stage: {stage}')
@@ -58,6 +59,9 @@ class DriftEnv(gym.Env):
             raise ValueError('Physics rate must be >=30 and an integer multiple of decision rate')
         if max_seconds is not None and (not math.isfinite(max_seconds) or max_seconds <= 0):
             raise ValueError('Episode duration must be positive and finite')
+        if reward_preset not in REWARD_PRESETS:
+            raise ValueError('Unknown reward preset')
+        self.reward_preset = reward_preset
         self.config = copy.deepcopy(config)
         self.config['dt'] = 1.0 / physics_hz
         self.course = course or Course.canal_rectangle()
@@ -71,7 +75,7 @@ class DriftEnv(gym.Env):
         self.environment_hash = configuration_hash({'physics': self.config_hash, 'course': self.course_hash,
                                                      'physics_hz': physics_hz, 'decision_hz': decision_hz,
                                                      'max_seconds': max_seconds, 'observation_schema': OBSERVATION_SCHEMA_VERSION,
-                                                     'reward_version': REWARD_VERSION})
+                                                     'reward_version': REWARD_VERSION, 'reward_preset': reward_preset, 'curriculum_stages': STAGES})
         self.stage = self._next_stage = stage
         self.max_seconds = max_seconds
         self.action_space = gym.spaces.MultiDiscrete([3, 2, 2, 2, 2])
@@ -89,6 +93,9 @@ class DriftEnv(gym.Env):
         self.next_gate = 1
         self.gates_passed = 0
         self.lap_seconds = None
+        self.segment_seconds = None
+        self.finish_speed_kmh = None
+        self.segment_goal = STAGES[self.stage]['goal']
         self.collisions = 0
         self.reward_totals = dict.fromkeys(REWARD_KEYS, 0.)
         self.reward_components = dict.fromkeys(REWARD_KEYS, 0.)
@@ -110,6 +117,7 @@ class DriftEnv(gym.Env):
         options = options or {}
         self.stage = self._next_stage
         settings = STAGES[self.stage]
+        self.segment_goal = settings['goal']
         self._stage_limit = self.max_seconds or settings['seconds']
         start_s = settings['start_s']
         if self.stage == 'right_angle':
@@ -145,6 +153,8 @@ class DriftEnv(gym.Env):
         self.state = self.sim.snapshot()
         self.projection = self.course.project(self.state['position']['x'], self.state['position']['z'])
         self.start_s = self.projection.s
+        if self.stage == 'right_angle':
+            self.segment_goal = (corners[index][0] + settings['exit_distance'] - self.start_s) % self.course.length
         self.next_gate = int(np.searchsorted(self.course.gate_s, self.start_s + 1e-7)) % len(self.course.gate_s)
         self.gates_passed = 0
         self.ledger = ProgressLedger()
@@ -156,6 +166,8 @@ class DriftEnv(gym.Env):
         self.reward_components = dict.fromkeys(REWARD_KEYS, 0.)
         self.corner_gather_paid = [0.] * len(self.course.right_angle_corners)
         self.lap_seconds = None
+        self.segment_seconds = None
+        self.finish_speed_kmh = None
         self._done = False
         return self._observation(), self._info()
 
@@ -185,7 +197,7 @@ class DriftEnv(gym.Env):
             self.elapsed += self.dt
             self.physics_steps += 1
             point = (self.state['position']['x'], self.state['position']['z'])
-            components['time'] -= .2 * self.dt
+            components['time'] -= (1.0 if self.stage == 'right_angle' else .2) * self.dt
             components['no_nitro'] += nitro_inactive_penalty(old, command, self.dt, self.config['parameters']['boostDuration'])
             if not self.course.contains(*point) or self.state['height'] < -2 or self.state['height'] > 10:
                 terminated, reason = True, 'escaped_track'
@@ -209,12 +221,20 @@ class DriftEnv(gym.Env):
             trigger = .17000000178813934 if self.state['triggerType'] in (2, 4) else params['triggerDuration']
             components['corner_drift'] += sharp_corner_drift_bonus(
                 self.course, projected, old, self.state, credit, moved, command['drift'],
-                trigger + params['minDriftDuration'], params['exitDriftSpeed'])
+                trigger + params['minDriftDuration'], params['exitDriftSpeed'], params['exitAngle'])
             corner, tanks = sharp_corner_gather_credit(
                 self.course, projected, old, self.state, params, credit, moved, self.corner_gather_paid)
             if corner is not None:
                 self.corner_gather_paid[corner] += tanks
                 components['corner_gather'] += CORNER_GATHER_PER_TANK * tanks
+            line, control = exploration_bonuses(self.reward_preset, self.course, projected, self.state,
+                                               credit, moved, trigger + params['minDriftDuration'], params['exitDriftSpeed'], command['drift'], params['exitAngle'])
+            components['racing_line'] += line
+            components['drift_control'] += control
+            components['drift_hold'] += drift_hold_cost(self.reward_preset, self.course, projected, self.state,
+                                                       command['drift'], trigger + params['minDriftDuration'], self.dt)
+            components['wall_near'] += wall_proximity_cost(self.reward_preset, self.course, self.state,
+                                                          self.config['collider'], self.dt)
             # Repeated reversing cannot regain progress credit; it still consumes time.
             components['reverse'] -= max(0.0, -delta) / 20.0
             speed_old = math.hypot(old['velocity']['x'], old['velocity']['z'])
@@ -236,10 +256,22 @@ class DriftEnv(gym.Env):
                     self.lap_seconds = self.elapsed - self.dt + fraction * self.dt
                     terminated, reason = True, 'lap_complete'
                     components['finish'] += 100.0
-            goal = STAGES[self.stage]['goal']
+            goal = self.segment_goal
             if goal is not None and self.ledger.position >= goal:
-                terminated, reason = True, 'segment_complete'
-                components['finish'] += 20.0
+                finish = self.course.sample(self.start_s + goal)
+                direction = (math.sin(finish.heading), math.cos(finish.heading))
+                before = (old_point[0]-finish.x)*direction[0] + (old_point[1]-finish.z)*direction[1]
+                after = (point[0]-finish.x)*direction[0] + (point[1]-finish.z)*direction[1]
+                if before <= 0 < after:
+                    fraction = max(0., min(1., -before / (after-before)))
+                    hit = (old_point[0] + fraction*(point[0]-old_point[0]),
+                           old_point[1] + fraction*(point[1]-old_point[1]))
+                    lateral = (hit[0]-finish.x)*direction[1] - (hit[1]-finish.z)*direction[0]
+                    if abs(lateral) <= self.course.half_width and self.course.contains(*hit):
+                        self.segment_seconds = self.elapsed - self.dt + fraction*self.dt
+                        self.finish_speed_kmh = (speed_old + fraction*(speed_new-speed_old))*3.6
+                        terminated, reason = True, 'segment_complete'
+                        components['finish'] += 100.0 if self.stage == 'right_angle' else 20.0
             if terminated:
                 break
             if self.elapsed + 1e-9 >= self._stage_limit:
@@ -287,7 +319,7 @@ class DriftEnv(gym.Env):
             (self.projection.s - corners[i][0] + self.course.length / 2) % self.course.length - self.course.length / 2)) if corners else None
         f['corner_gather_budget_remaining'] = ((CORNER_GATHER_MAX_TANKS - self.corner_gather_paid[nearest])
                                                 / CORNER_GATHER_MAX_TANKS if nearest is not None else 0.)
-        goal = STAGES[self.stage]['goal'] or self.course.length
+        goal = self.segment_goal or self.course.length
         f['goal_remaining'] = (goal - self.ledger.position) / self.course.length
         f['episode_seconds'] = self.elapsed / 120
         f['gate_count'] = self.gates_passed / len(self.course.gate_s)
@@ -326,13 +358,14 @@ class DriftEnv(gym.Env):
         return np.clip(values, -10, 10).astype(np.float32)
 
     def _info(self, reason=None) -> dict:
-        return {'stage': self.stage,
+        return {'stage': self.stage, 'reward_preset': self.reward_preset,
                 'target_corner_index': (min(range(len(self.course.right_angle_corners)),
                     key=lambda i: (self.course.right_angle_corners[i][0] - self.start_s) % self.course.length)
                     if self.stage == 'right_angle' else None),
                 'elapsed_seconds': self.elapsed, 'physics_steps': self.physics_steps,
                 'progress_metres': self.ledger.position, 'credited_metres': self.ledger.high_water,
-                'gates_passed': self.gates_passed, 'next_gate': self.next_gate, 'lap_seconds': self.lap_seconds,
+                'gates_passed': self.gates_passed, 'next_gate': self.next_gate, 'lap_seconds': self.lap_seconds, 'segment_seconds': self.segment_seconds,
+                'finish_speed_kmh': self.finish_speed_kmh, 'segment_goal_metres': self.segment_goal,
                 'is_success': reason in ('segment_complete', 'lap_complete'), 'reason': reason,
                 'collisions': self.collisions, 'nitro_used': self.state['nitroUsed'],
                 'small_boost_used': self.state['smallBoostUsed'],
@@ -349,6 +382,8 @@ class DriftEnv(gym.Env):
                               'projection': vars(self.projection), 'start_s': self.start_s,
                               'next_gate': self.next_gate, 'gates_passed': self.gates_passed,
                               'lap_seconds': self.lap_seconds, 'collisions': self.collisions,
+                              'segment_seconds': self.segment_seconds, 'finish_speed_kmh': self.finish_speed_kmh,
+                              'segment_goal': self.segment_goal,
                               'done': self._done, 'stage_limit': self._stage_limit,
                               'reward_components': self.reward_components, 'reward_totals': self.reward_totals,
                               'corner_gather_paid': self.corner_gather_paid,
@@ -385,6 +420,16 @@ class DriftEnv(gym.Env):
         if (not isinstance(paid, list) or len(paid) != len(self.course.right_angle_corners)
                 or not all(math.isfinite(v) and 0 <= v <= CORNER_GATHER_MAX_TANKS for v in paid)):
             raise ValueError('Invalid saved corner gathering budget')
+        goal = data['segment_goal']
+        if ((goal is None) != (data['stage'] == 'full')
+                or (goal is not None and (not math.isfinite(goal) or not 0 < goal < self.course.length))):
+            raise ValueError('Invalid saved segment goal')
+        for name in ('segment_seconds','finish_speed_kmh'):
+            value = data[name]
+            if value is not None and (not math.isfinite(value) or value < 0):
+                raise ValueError('Invalid saved segment timing')
+        if data['segment_seconds'] is not None and data['segment_seconds'] > data['elapsed'] + 1e-9:
+            raise ValueError('Invalid saved finish time')
         # All Python-side data is checked before the native atomic restore.
         self.sim.restore(data['state'])
         self.state = self.sim.snapshot()
@@ -397,6 +442,7 @@ class DriftEnv(gym.Env):
         self._done, self._stage_limit = data['done'], data['stage_limit']
         self.reward_components, self.reward_totals = data['reward_components'], data['reward_totals']
         self.corner_gather_paid = paid
+        self.segment_goal, self.segment_seconds, self.finish_speed_kmh = goal, data['segment_seconds'], data['finish_speed_kmh']
         self.np_random = rng
 
     def close(self):

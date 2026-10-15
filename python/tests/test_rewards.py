@@ -14,7 +14,7 @@ class RewardTests(unittest.TestCase):
         cls.course = Course.canal_rectangle()
 
     def state(self, **updates):
-        state = {'position': {'x': 145., 'z': 240.}, 'heading': -math.radians(4.576572),
+        state = {'position': {'x': 145., 'z': 240.}, 'heading': -math.radians(8.875494),
                  'velocity': {'x': 0., 'z': 30.}, 'phase': 'released',
                  'grounded': True, 'forceSlip': True, 'driftTime': 1., 'yawRate': -.4, 'boostRemaining': 0.,
                  'nitroStock': 0., 'startBoostRemaining': 0., 'smallBoostRemaining': 0.}
@@ -37,7 +37,7 @@ class RewardTests(unittest.TestCase):
         state = state or self.state()
         previous = previous or copy.deepcopy(state)
         p = self.course.project(state['position']['x'], state['position']['z'])
-        return sharp_corner_drift_bonus(self.course, p, previous, state, credit, moved, drift_pressed, .5, 10.)
+        return sharp_corner_drift_bonus(self.course, p, previous, state, credit, moved, drift_pressed, .5, 10., .12)
 
     def test_small_angle_inside_apex_is_preferred_to_outside_or_large_angle(self):
         best = self.bonus()
@@ -50,38 +50,34 @@ class RewardTests(unittest.TestCase):
 
     def test_out_in_out_rewards_outer_entry_and_exit_but_inside_apex(self):
         entry = self.state(position={'x': 155., 'z': 215.})
-        exit = self.state(position={'x': 115., 'z': 255.}, heading=-math.pi/2-math.radians(4.576572), velocity={'x': -30., 'z': 0.})
+        exit = self.state(position={'x': 115., 'z': 255.}, heading=-math.pi/2-math.radians(8.875494), velocity={'x': -30., 'z': 0.})
         self.assertAlmostEqual(self.bonus(entry), .02)
         self.assertAlmostEqual(self.bonus(exit), .02)
         self.assertEqual(self.bonus(self.state(position={'x': 145., 'z': 215.})), 0.)
-        self.assertEqual(self.bonus(self.state(position={'x': 115., 'z': 245.}, heading=-math.pi/2-math.radians(4.576572), velocity={'x': -30., 'z': 0.})), 0.)
+        self.assertEqual(self.bonus(self.state(position={'x': 115., 'z': 245.}, heading=-math.pi/2-math.radians(8.875494), velocity={'x': -30., 'z': 0.})), 0.)
         self.assertEqual(self.bonus(self.state(position={'x': 155., 'z': 240.})), 0.)
 
-    def test_preferred_angle_follows_actual_speed_dependent_sustain_limit(self):
+    def test_sustain_bound_uses_normalized_native_ratio_and_conditional_exit_angle(self):
         from drift_kernel.native import drift_sustain_ratio
         from drift_kernel.rewards import minimum_sustain_angle
-        self.assertAlmostEqual(math.degrees(minimum_sustain_angle(20)), 3.861608, places=5)
-        self.assertAlmostEqual(math.degrees(minimum_sustain_angle(60)), 1.288938, places=5)
-        self.assertGreater(self.bonus(self.state(heading=-math.radians(2), velocity={'x': 0., 'z': 60.})), 0.)
-        self.assertEqual(self.bonus(self.state(heading=-math.radians(2), velocity={'x': 0., 'z': 20.})), 0.)
-        # Validate both sides of the derived cutoff with actual mature native drift.
-        env = DriftEnv(synthetic_config(), stage='full')
-        self.addCleanup(env.close)
-        env.reset(seed=0)
-        base = env.sim.snapshot()
-        for speed in (15., 30., 60.):
-            for factor, phase in ((.99, 'grip'), (1.01, 'released')):
-                angle = math.atan(drift_sustain_ratio / speed) * factor
-                state = copy.deepcopy(base)
-                state.update(position={'x': 150., 'z': 0.}, velocity={'x': 0., 'z': speed},
-                             heading=-angle, phase='released', forceSlip=True,
-                             driftTime=1., totalDriftTime=1., yawRate=0.,
-                             previousSideSlip=speed*math.sin(angle), previousVelocityRatio=speed*math.tan(angle),
-                             previousSlipAngle=angle, startBoostRemaining=0., boostRemaining=.2)
-                state.pop('groundContact', None)
-                env.sim.restore(state)
-                result = env.sim.step({'throttle': True, 'steer': 0, 'brake': False, 'drift': False, 'boost': False, 'smallBoost': False})['state']
-                self.assertEqual(result['phase'], phase, (speed, factor))
+        self.assertAlmostEqual(minimum_sustain_angle(.12),.12)
+        self.assertAlmostEqual(minimum_sustain_angle(math.radians(70)),math.atan(drift_sustain_ratio))
+        # Both speed cases have the same necessary angle; steer/yaw still matter.
+        for speed in (20.,60.):
+            self.assertGreater(self.bonus(self.state(heading=-math.radians(9),velocity={'x':0.,'z':speed})),0.)
+            self.assertEqual(self.bonus(self.state(heading=-math.radians(3),velocity={'x':0.,'z':speed})),0.)
+        env=DriftEnv(synthetic_config(),stage='full');self.addCleanup(env.close)
+        env.reset(seed=0);base=env.sim.snapshot()
+        for speed in (15.,30.,60.):
+            for factor,phase in ((.99,'grip'),(1.01,'released')):
+                angle=.12*factor;state=copy.deepcopy(base)
+                state.update(position={'x':150.,'z':0.},velocity={'x':0.,'z':speed},heading=-angle,
+                    phase='released',forceSlip=True,driftTime=1.,totalDriftTime=1.,yawRate=-.2,
+                    previousSideSlip=math.sin(angle),previousVelocityRatio=abs(math.tan(angle)),
+                    previousSlipAngle=angle,startBoostRemaining=0.,boostRemaining=.2)
+                state.pop('groundContact',None);env.sim.restore(state)
+                actual=env.sim.step({'throttle':True,'steer':-1,'brake':False,'drift':False,'boost':False,'smallBoost':False})['state']
+                self.assertEqual(actual['phase'],phase,(speed,factor))
 
     def test_only_genuine_forward_drag_drift_in_sharp_turn_scores(self):
         cases = [self.state(phase='grip'), self.state(phase='trigger'),
@@ -103,7 +99,7 @@ class RewardTests(unittest.TestCase):
     def test_identifies_both_sharp_bends_and_rewards_second_bend(self):
         self.assertEqual(len(self.course.right_angle_corners), 2)
         state = self.state(position={'x': -145., 'z': -240.},
-                           heading=math.pi-math.radians(4.576572), velocity={'x': 0., 'z': -30.})
+                           heading=math.pi-math.radians(8.875494), velocity={'x': 0., 'z': -30.})
         self.assertAlmostEqual(self.bonus(state), .02)
 
 
@@ -145,7 +141,7 @@ class RewardIntegrationTests(unittest.TestCase):
         self.addCleanup(env.close)
         env.reset(seed=0)
         saved = env.snapshot()
-        saved['state'].update(position={'x': 145., 'z': 240.}, heading=-math.radians(4.576572),
+        saved['state'].update(position={'x': 145., 'z': 240.}, heading=-math.radians(8.875494),
                               velocity={'x': 0., 'z': 30.}, phase='released', forceSlip=True,
                               previousDrift=False, driftTime=1., totalDriftTime=1.,
                               previousSideSlip=8., previousVelocityRatio=8., yawRate=-.4,

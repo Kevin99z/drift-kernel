@@ -55,16 +55,17 @@ The action space is `MultiDiscrete([3,2,2,2,2])`: steer left/neutral/right, brak
 
 Observation schema version 4 contains body-local velocity/slip/yaw, lane position/heading, distances to actual walls, vehicle/drift/boost history and eligibility clocks, previous control state, goal/stage/gate progress, and local 3D lookahead features (zero course height in this authored planar course). Fixed scaling/feature names, reward version, course geometry, physics settings and implementation hashes travel with checkpoints; incompatible models are rejected. This initial schema is for flat-course training, and will need deliberate extension/evaluation for advanced three-dimensional courses.
 
-Rewards credit new legal forward progress, charge simulation time, discourage reversing/collisions and award goal completion. Reward version 3 also charges every second without actual nitro propulsion and shapes mature small-angle drag drift on an out-in-out line through geometric right-angle bends. Nitrogen stock, drift duration and button presses alone do not earn reward. A high-water ledger prevents repeated reversing over the same section from farming progress. Local route projection checks reject disconnected paths while allowing the legitimate discontinuity of nearest projection through a sharp miter. Ordered finite forward gates are required for a full lap. The initial collision penalty/count is a proxy from abrupt speed loss near a wall, not an exact native impact-event count.
+Rewards credit new legal forward progress, charge simulation time, discourage reversing/collisions and award goal completion. Reward version 7 also charges every second without actual nitro propulsion and shapes mature small-angle drag drift on an out-in-out line through geometric right-angle bends. Nitrogen stock, drift duration and button presses alone do not earn reward. A high-water ledger prevents repeated reversing over the same section from farming progress. Local route projection checks reject disconnected paths while allowing the legitimate discontinuity of nearest projection through a sharp miter. Ordered finite forward gates are required for a full lap. The initial collision penalty/count is a proxy from abrupt speed loss near a wall, not an exact native impact-event count.
 
 Straight, rounded-corner and right-angle tasks are explicitly training segments, with warm/randomized initial conditions where configured. Formal full-lap evaluation uses a fixed legal start, zero bottles and the actual launch boost. Segment success is never reported as a formal lap. Actual lap time interpolates the final physical-step gate crossing. Goal/failure is `terminated`; an artificial time cap is `truncated`, preserving Gym/SB3 terminal-observation semantics.
 
-## Nitro and right-angle rewards (version 3)
+## Nitro and right-angle rewards (version 7)
 
+- The long-exit right-angle task primarily rewards completion (100 points) and charges 1 point per simulated second, plus the separate non-nitro cost below. Other curriculum stages retain their earlier time/completion scales. Final experiment ranking uses actual start-to-finish time, not training reward.
 - Each non-nitro second costs an additional **0.25**, including empty stock, launch boost and small boost. A held button without a usable bottle does not avoid the cost. Native pre-step clocks and bottle activation determine whether nitro propels the actual force tick; a bottle collected at tick end counts from the next tick. Braking applies the penalty immediately.
 - The course derives its two actual 90-degree vertices from geometry. The drag-drift zone is 35m before/after each vertex. Its target is **outer entry → inner apex → outer exit**: target lateral position moves smoothly from +half-lane/2 to −half-lane/2 within 10m of the apex, then back out. The sign is mirrored for right turns.
-- The small-angle lower bound comes directly from the unchanged native mature-drift velocity-ratio rule: `|side_speed * speed / forward_speed| > drift_sustain_ratio`. For forward travel with released drift input this gives `angle_min = atan(drift_sustain_ratio / speed)`. At 20/40/60m/s the thresholds are about 3.862°/1.933°/1.289°. Reward peaks at **current threshold + 2°**, tapering to zero by threshold + 12°; angles below the threshold earn nothing.
-- This is an instantaneous feasibility condition, not a guarantee of indefinite neutral-steer stability. Both endpoints must actually remain in grounded drag drift; the rewarded state must be beyond native trigger/protection time; drift input must be released, `forceSlip` true and yaw into the bend. Steering feedback must maintain this condition. Native probes just below/above the cutoff validate it instead of assuming a fixed 5° minimum.
+- The necessary mature-drift angle bound comes from the **normalized** native `sideSlip = lateral_speed / speed`: the ratio branch tests `abs(tan(slip)) > drift_sustain_ratio`, independent of speed. Its unconditional cutoff is about 53.471°. A separate conditional branch above the vehicle's `exitAngle` depends on steering, yaw and previous slip. The shaping lower bound is the smaller of these two angles, with a 2° preferred margin and 12° window; it is necessary, never sufficient for sustained drift. In the current original Orbit export `exitAngle` is 40°.
+- Both endpoints must actually remain in grounded native drag drift, beyond trigger/protection time, with `forceSlip` true, actual I input released and yaw into the bend. Native phase alone does not prove I release (`ahead` can retain released phase with I held). The earlier `atan(cutoff / speed)` formula and its improperly scaled history fixture were incorrect; reward version 7 corrects them. No vehicle force or drift-transition parameter is changed.
 - The maximum bonus is **0.02 per metre** (20% of the base 0.1/m progress reward), multiplied by angle and line quality. It uses only new high-water progress, capped by actual physical movement at a projection discontinuity. Stationary drift, reverse/repeated traversal, held-I drift, round corners and large slip angles earn none.
 
 - **Corner gathering:** add 2 points per newly earned usable tank-equivalent, including partial gauge and pending drift gauge. The earning potential is `nitroCollected + clamp(nitroGauge + max(0, nitroPending), 0, capacity) / capacity`, where `capacity = driftMaxGauge - driftGaugeMinus`. Differences pay only new gathering; pending settlement, bottle conversion, using a bottle and the training gift cannot independently pay again. Wasted/full-inventory gathering is excluded; using a slot can make new gathering useful again. This is a training score, not a change to native collection speed.
@@ -77,10 +78,32 @@ Straight, rounded-corner and right-angle tasks are explicitly training segments,
 ```sh
 .venv/bin/python -m drift_kernel.train --config .local/orbit-training.json \
   --stage right_angle --steps 65536 --envs 4 --eval-episodes 4 \
-  --output .local/runs/ppo-right-angle-r3
+  --output .local/runs/ppo-right-angle-v5
 ```
 
-This segment begins 55–70m before either sharp bend at 35m/s, on the outer approach, runs 140m and has a 15s cap. It supplies one training-only bottle and no launch boost; all actions remain available. Fixed evaluations alternate both bends; training randomizes bend/start position/heading. Full-lap starts still have zero bottles and the original launch boost. Automatic curriculum order is straight → rounded corner → right angle → full lap. Segment success alone does not prove optimal laps or learned out-in-out drag drift: inspect replay and separate nitro/line reward totals.
+This segment begins 55–70m before either sharp bend at 35m/s, on the outer approach. Its fixed physical finish gate lies 180m past that bend, making the fixed-start segment 250m and randomized segments 235–250m, with a 20s cap. Gate width and road membership are checked; progress bookkeeping alone cannot complete the segment. `segment_seconds` interpolates the actual gate crossing and `finish_speed_kmh` records interpolated finish speed. It supplies one training-only bottle and no launch boost; all actions remain available. Fixed evaluations alternate both bends; training randomizes bend/start position/heading. Full-lap starts still have zero bottles and the original launch boost. Automatic curriculum order is straight → rounded corner → right angle → full lap. Segment success alone does not prove optimal laps or learned out-in-out drag drift: inspect replay and separate nitro/line reward totals.
+
+## Reward exploration and timing-first evaluation
+
+`--reward-preset gather` is the existing gather/strict-drift baseline and remains the default. `dense` adds independent out-in-out line feedback and actual drift-control feedback, rather than requiring every target condition simultaneously. Protected initiation gets a small physical-slip signal; mature drag drift scores more, with a soft preference for the conditionally feasible angle. Mature held-I states receive no new drift-control bonus and cost 0.5 points/sec in the corner, without disabling valid re-presses. All positive shaping remains capped by new progress and physical travel.
+
+`dense_wall` also charges up to 2 points/sec when the yaw-projected original collider footprint is within 0.3m of a wall. This is a planar proximity proxy for sustained wall rubbing, not a new collision solver or exact impact event. The vehicle's native forces, collision geometry, boost and gathering logic are unchanged.
+
+```sh
+.venv/bin/python -m drift_kernel.train --config .local/orbit-training.json \
+  --stage right_angle --reward-preset dense_wall --steps 65536 --seed 42 \
+  --output .local/runs/timed-wall
+
+.venv/bin/python -m drift_kernel.study --config .local/orbit-training.json \
+  --checkpoint .local/runs/timed-wall/ppo.zip --temperature 0.5 \
+  --start-seed 22000 --episodes 40 --output .local/studies/timed-wall-test
+```
+
+The training CLI's existing end-of-run smoke uses greedy actions; `study` measures the explicitly selected deployment controller. Plain stochastic, greedy and temperature-0.5 actions are separately labeled. Temperature changes action probabilities only; it does not alter key meanings, decision frequency or car parameters. The policy decides at 20Hz; study holds each decision for three 60Hz physics steps and measures every step.
+
+Study reports actual segment crossing times, finish speed, completion, native collection/small-boost counters, mature held-I time, released drag-drift time, small-angle time, line error and box-wall proximity. Failures count as 20s for the primary mean; means over successes alone are secondary and labeled. See [protocol and results](reward-exploration.md).
+
+The next subskill is trained separately: [Orbit countersteer duration](countersteer-training.md). Its only graded objective is speed after opposite steering + drift are released together and the car runs straight for 0.5s under uninterrupted nitro. Whole-corner driving integration remains subsequent work.
 
 ## Replays and diagnostics
 
@@ -112,7 +135,7 @@ See [machine-readable evidence](evidence/python-training-smoke.json) and [replay
 
 ## Reward-v2 targeted run — 2026-10-15
 
-Python tests: 43 passed; native CTest: 2 passed; private TS/Python parity: 11 traces / 8074 steps. Original-profile mature-drift probes at 15/20/30/40/60/80m/s each dropped to grip just below the derived cutoff and retained released drift just above it.
+Python tests: 43 passed; native CTest: 2 passed; private TS/Python parity: 11 traces / 8074 steps. The then-reported speed-dependent mature-drift probe was later found to seed incorrectly scaled previous side-slip and ratio values. Its derived angle claim is invalid; version 7 replaces that fixture with consistent normalized history and conditional native probes.
 
 After a disk-full interruption before saving, a clean 65,536-decision right-angle run completed in about 80.4 seconds and saved weights/manifests/replay. Both corners passed four alternating fixed-start evaluations; each took 8.883 seconds with three collision-proxy events and 2.933 seconds of actual nitro propulsion. The last 32 randomized training episodes completed, but deterministic evaluation on 20 unseen randomized starts passed only 3/20 (mean 14.105s including timeouts). Every fixed evaluation had zero shaped corner-drift reward: the policy still uses wall-contact braking and has **not** learned the intended small-angle out-in-out line. This is initial turn completion, not competitive or full-lap competence.
 

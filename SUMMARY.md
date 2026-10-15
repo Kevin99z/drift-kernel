@@ -14,9 +14,12 @@ DriftKernel is a standalone C++17 static-world, three-dimensional arcade vehicle
 - `bindings/python/module.cpp`: persistent pybind11 simulations with owned world/state and GIL-safe stepping.
 - `python/drift_kernel/course.py`: immutable authored rectangle with sharp/rounded corners, road/wall triangles and finite gates.
 - `python/drift_kernel/env.py`: Gymnasium inputs, structured observations, anti-farming progress rewards, time/lap logic and snapshots.
-- `python/drift_kernel/rewards.py`: actual nitro-time cost, non-duplicated corner gathering and speed-feasible small-angle out-in-out shaping at sharp bends.
+- `python/drift_kernel/rewards.py`: actual nitro-time cost, non-duplicated corner gathering and native-phase-checked out-in-out shaping at sharp bends.
 - `python/drift_kernel/curriculum.py`: episode-boundary advancement and resumable success windows.
 - `python/drift_kernel/train.py`: CPU PPO train/resume/evaluate, versioned checkpoint manifests and run reports.
+- `python/drift_kernel/countersteer.py`: isolated Orbit countersteer-duration environment with .5s post-release terminal-speed objective.
+- `python/drift_kernel/train_countersteer.py`: native exhaustive duration teachers, actor warm-start, PPO and deterministic held-out skill evaluation.
+- `python/drift_kernel/study.py`: paired start/finish timing, failed-episode penalties, native drift-input diagnostics and controlled action sampling.
 - `python/drift_kernel/replay.py`: standalone top-down native-state replay.
 - `python/tests/`: native, geometry, environment and optional private TS parity tests.
 - `tests/`: synthetic native C++ tests without third-party game data.
@@ -53,13 +56,20 @@ Caller-supplied scalar values and unweighted Hermite curve keys. Proprietary pre
 The Node debugging API's complete per-step state/telemetry output. Trace serialization cost is not representative of a future packed RL batch API.
 
 ### Curriculum
-Episode-boundary tasks: 60m straight, 180m rounded-corner segment, 140m targeted right angle, then a full ordered-gate lap. The right-angle exercise warm-starts with one training-only bottle; formal full laps retain a zero-bottle legal start. The first stage masks boost/brake/drift actions; later stages expose all controls. Saved scheduler state preserves the success window across training sessions.
+Episode-boundary tasks: 60m straight, 180m rounded-corner segment, 250m fixed-start targeted right angle, then a full ordered-gate lap. Its fixed finish is 180m beyond the corner, so randomized starts cover 235–250m. The right-angle exercise warm-starts with one training-only bottle; formal full laps retain a zero-bottle legal start. The first stage masks boost/brake/drift actions; later stages expose all controls. Saved scheduler state preserves the success window across training sessions.
 
 ### Small-angle drag drift
-The car remains in native released-drift state after the protection period. Its instantaneous minimum sustainable slip depends on speed through the native velocity-ratio cutoff. Reward favors a small safety margin above that boundary and an outer-entry/inner-apex/outer-exit line; time without nitro incurs a separate cost.
+The car remains in native released-drift state after the protection period. The normalized velocity-ratio cutoff is independent of speed; a lower conditional exit-angle branch also depends on steering, yaw and prior slip. Reward favors a small safety margin above the necessary bound and an outer-entry/inner-apex/outer-exit line; time without nitro incurs a separate cost.
 
 ### Corner gathering
 New useful gauge, pending gauge and collected bottles form a continuous earned-tank potential. Its increase earns bounded credit during new forward corner progress. Settlement and bottle spending do not pay twice. A per-corner episode budget prevents indefinite gathering rewards and is included in observations and snapshots.
 
 ### Progress ledger
 An unwrapped legal route coordinate and high-water mark; traversing credited sections again does not earn positive progress reward. Full-lap completion additionally requires ordered forward gates.
+
+
+### Timed reward studies
+The right-angle task scores a finite physical finish gate rather than only route progress. Crossing time is interpolated within the final 60Hz step. Experiments rank mean start-to-finish time with each failure charged the 20s cap. Technique scores are diagnostics and bounded learning aids. Separate validation and test start seeds prevent selecting and reporting on the same episodes.
+
+### Countersteer duration skill
+A separate one-decision task chooses how long to hold opposite steering plus drift, then releases both for exactly 0.5s. It maximizes terminal speed under uninterrupted native nitro, with alignment reported only as diagnostics. Controlled mature-drift warm starts isolate the subskill; they do not establish reachable driving states or full-corner competence.

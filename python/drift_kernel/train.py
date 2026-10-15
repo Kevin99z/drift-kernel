@@ -18,8 +18,9 @@ from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
 from .config import load_config, synthetic_config
 from .curriculum import Curriculum
-from .env import ACTION_SCHEMA, OBSERVATION_SCHEMA_VERSION, REWARD_VERSION, DriftEnv, configuration_hash
+from .env import ACTION_SCHEMA, OBSERVATION_SCHEMA_VERSION, REWARD_VERSION, STAGES, DriftEnv, configuration_hash
 from .replay import frame, save_replay
+from .rewards import REWARD_PRESETS
 
 
 class TrainingCallback(BaseCallback):
@@ -32,7 +33,7 @@ class TrainingCallback(BaseCallback):
         for done, info in zip(self.locals['dones'], self.locals['infos']):
             if done:
                 self.episodes.append({k: info.get(k) for k in ('stage', 'is_success', 'reason', 'elapsed_seconds',
-                                                              'progress_metres', 'lap_seconds', 'nitro_used', 'small_boost_used', 'nitro_active_seconds', 'nitro_inactive_seconds', 'reward_totals')})
+                                                              'progress_metres', 'lap_seconds', 'segment_seconds', 'finish_speed_kmh', 'nitro_used', 'small_boost_used', 'nitro_active_seconds', 'nitro_inactive_seconds', 'reward_totals')})
                 if self.curriculum:
                     new = self.curriculum.record(info['stage'], info['is_success'])
                     if new:
@@ -55,8 +56,8 @@ def implementation_hash():
     return digest.hexdigest()
 
 
-def evaluate(model, config, stage, episodes, seed, output):
-    env = DriftEnv(config, stage=stage)
+def evaluate(model, config, stage, episodes, seed, output, reward_preset='gather'):
+    env = DriftEnv(config, stage=stage, reward_preset=reward_preset)
     results, first_frames = [], []
     for episode in range(episodes):
         obs, info = env.reset(seed=seed + episode, options={'randomize': False,
@@ -89,6 +90,7 @@ def main():
     parser.add_argument('--envs', type=int, default=4)
     parser.add_argument('--stage', choices=['auto', 'straight', 'corner', 'right_angle', 'full'], default='auto')
     parser.add_argument('--vec-env', choices=['dummy', 'subproc'], default='dummy')
+    parser.add_argument('--reward-preset', choices=REWARD_PRESETS, default='gather')
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--threads', type=int, default=2)
     parser.add_argument('--eval-episodes', type=int, default=2)
@@ -103,7 +105,7 @@ def main():
     torch.set_num_threads(args.threads)
     config = load_config(args.config) if args.config else synthetic_config()
     stage = 'straight' if args.stage == 'auto' else args.stage
-    probe = DriftEnv(config, stage=stage)
+    probe = DriftEnv(config, stage=stage, reward_preset=args.reward_preset)
     check_env(probe, warn=True)
     schema = list(probe.observation_names)
     course_hash = probe.course_hash
@@ -118,13 +120,14 @@ def main():
                 or metadata.get('course_hash') != course_hash
                 or metadata.get('observation_schema') != OBSERVATION_SCHEMA_VERSION
                 or metadata.get('reward_version') != REWARD_VERSION
+                or metadata.get('reward_preset', 'gather') != args.reward_preset
                 or metadata.get('physics_hz') != 60 or metadata.get('decision_hz') != 20):
             raise ValueError('Checkpoint physics or observation schema does not match')
         if args.stage == 'auto':
             stage = metadata['final_stage']
     env_class = DummyVecEnv if args.vec_env == 'dummy' else SubprocVecEnv
     def factory():
-        return Monitor(DriftEnv(config, stage=stage), info_keywords=('is_success', 'stage'))
+        return Monitor(DriftEnv(config, stage=stage, reward_preset=args.reward_preset), info_keywords=('is_success', 'stage'))
     vec = env_class([factory for _ in range(args.envs)])
     vec.seed(args.seed)
     policy = {'net_arch': {'pi': [64, 64], 'vf': [64, 64]}}
@@ -144,9 +147,9 @@ def main():
     checkpoint = args.output / 'ppo.zip'
     model.save(checkpoint)
     manifest = {'schema': 2, 'config_hash': fingerprint, 'implementation_hash': code_hash,
-                'course_hash': course_hash, 'observation_schema': OBSERVATION_SCHEMA_VERSION, 'reward_version': REWARD_VERSION, 'observation_names': schema,
+                'course_hash': course_hash, 'reward_preset': args.reward_preset, 'observation_schema': OBSERVATION_SCHEMA_VERSION, 'reward_version': REWARD_VERSION, 'observation_names': schema,
                 'action_schema': ACTION_SCHEMA, 'physics_hz': 60, 'decision_hz': 20,
-                'course': 'authored_canal_rectangle_v1', 'seed': args.seed, 'final_stage': final_stage,
+                'course': 'authored_canal_rectangle_v1', 'stage_spec': STAGES[final_stage], 'seed': args.seed, 'final_stage': final_stage,
                 'curriculum_history': curriculum.history if curriculum else [],
                 'curriculum': curriculum.to_dict() if curriculum else None,
                 'model_timesteps': model.num_timesteps, 'requested_timesteps': args.steps,
@@ -154,7 +157,7 @@ def main():
                  ('torch', 'gymnasium', 'stable-baselines3', 'numpy', 'pybind11')}}
     checkpoint.with_suffix('.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
     evaluation = evaluate(model, config, args.eval_stage or final_stage, args.eval_episodes,
-                          args.seed + 10000, args.output)
+                          args.seed + 10000, args.output, args.reward_preset)
     summary = {'training': manifest, 'completed_training_episodes': callback.episodes, 'evaluation': evaluation}
     (args.output / 'summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
     vec.close()

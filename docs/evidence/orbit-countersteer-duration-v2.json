@@ -1,0 +1,1656 @@
+{
+  "date": "2026-10-15",
+  "task": "Independent original-Orbit countersteer duration",
+  "objective": "Maximum speed after chosen opposite+I duration then exactly.5s neutral straight, under continuous original nitro. No time/angle bonus.",
+  "constraints": {
+    "native_return_ticks_minimum": 1,
+    "terminal_phase": "grip",
+    "terminal_stable_seconds": 0.1,
+    "max_absolute_slip_degrees": 3.0,
+    "max_absolute_yaw_degrees_per_second": 10.0
+  },
+  "test_seeds": [
+    34000,
+    34063
+  ],
+  "test_note": "Same64states for two trainingseeds. Priorcoarsepilotsets31000and32000notreused.",
+  "duration_ticks": [
+    1,
+    90
+  ],
+  "physics_hz": 60,
+  "limitations": [
+    "Controlled mature-drift warm states, not sampled reachable full-corner trajectories.",
+    "Only37of64teststates have any feasible one-hold result under90durations and present alignment thresholds.",
+    "Oracle is exhaustive over the discrete duration range, not all possible control sequences.",
+    "Speed means over different successful subsets are not paired evidence of faster speed. Use per-state oracle regret and both-valid paired comparisons.",
+    "Not integrated into full-corner policy or browser game; no lap-time claim."
+  ],
+  "runs": [
+    {
+      "training_seed": 42,
+      "manifest": {
+        "task": "orbit_countersteer_duration_v2",
+        "seed": 42,
+        "training_episodes": 32768,
+        "training_wall_seconds": 114.14048633398488,
+        "teacher": {
+          "sampled_states": 1024,
+          "feasible_states": 605,
+          "gradient_steps": 2000,
+          "seed_start": 5042,
+          "objective": "Best valid terminal speed over all 90 native duration rollouts"
+        },
+        "config_hash": "b80764cc5c4d016c554d16280e6c7b7fc87c2cf011ac8cf4266999d2c9600f73",
+        "skill_hash": "95b0a9f2de3b602c797d34de58223613aca8a1b8f03d1a9d5e9b24afbcc07c60",
+        "observation_names": [
+          "slip_sin",
+          "slip_cos",
+          "yaw_rate",
+          "speed",
+          "nitro_remaining",
+          "drift_time",
+          "total_drift_time"
+        ],
+        "durations_seconds": [
+          0.016666666666666666,
+          0.03333333333333333,
+          0.05,
+          0.06666666666666667,
+          0.08333333333333333,
+          0.1,
+          0.11666666666666667,
+          0.13333333333333333,
+          0.15,
+          0.16666666666666666,
+          0.18333333333333332,
+          0.2,
+          0.21666666666666667,
+          0.23333333333333334,
+          0.25,
+          0.26666666666666666,
+          0.2833333333333333,
+          0.3,
+          0.31666666666666665,
+          0.3333333333333333,
+          0.35,
+          0.36666666666666664,
+          0.38333333333333336,
+          0.4,
+          0.4166666666666667,
+          0.43333333333333335,
+          0.45,
+          0.4666666666666667,
+          0.48333333333333334,
+          0.5,
+          0.5166666666666667,
+          0.5333333333333333,
+          0.55,
+          0.5666666666666667,
+          0.5833333333333334,
+          0.6,
+          0.6166666666666667,
+          0.6333333333333333,
+          0.65,
+          0.6666666666666666,
+          0.6833333333333333,
+          0.7,
+          0.7166666666666667,
+          0.7333333333333333,
+          0.75,
+          0.7666666666666667,
+          0.7833333333333333,
+          0.8,
+          0.8166666666666667,
+          0.8333333333333334,
+          0.85,
+          0.8666666666666667,
+          0.8833333333333333,
+          0.9,
+          0.9166666666666666,
+          0.9333333333333333,
+          0.95,
+          0.9666666666666667,
+          0.9833333333333333,
+          1.0,
+          1.0166666666666666,
+          1.0333333333333334,
+          1.05,
+          1.0666666666666667,
+          1.0833333333333333,
+          1.1,
+          1.1166666666666667,
+          1.1333333333333333,
+          1.15,
+          1.1666666666666667,
+          1.1833333333333333,
+          1.2,
+          1.2166666666666666,
+          1.2333333333333334,
+          1.25,
+          1.2666666666666666,
+          1.2833333333333334,
+          1.3,
+          1.3166666666666667,
+          1.3333333333333333,
+          1.35,
+          1.3666666666666667,
+          1.3833333333333333,
+          1.4,
+          1.4166666666666667,
+          1.4333333333333333,
+          1.45,
+          1.4666666666666666,
+          1.4833333333333334,
+          1.5
+        ],
+        "physics_hz": 60,
+        "post_release_seconds": 0.5,
+        "objective": "Maximum speed after .5s neutral straight under continuous nitro; native return and stable alignment required.",
+        "initial_states": "Controlled mature-drift warm starts, not sampled driving trajectories.",
+        "train_angle_degrees": [
+          8,
+          55
+        ],
+        "train_relative_yaw_degrees": [
+          -90,
+          90
+        ],
+        "train_speed_metres_per_second": [
+          45,
+          80
+        ],
+        "selected_policy": "ppo"
+      },
+      "selection": {
+        "validation_seeds": [
+          30000,
+          30001,
+          30002,
+          30003,
+          30004,
+          30005,
+          30006,
+          30007,
+          30008,
+          30009,
+          30010,
+          30011,
+          30012,
+          30013,
+          30014,
+          30015
+        ],
+        "fixed_baseline": {
+          "action": 10,
+          "hold_seconds": 0.18333333333333332,
+          "successes": 7,
+          "mean_reward": -2.935594384070695
+        },
+        "baseline_candidates": [
+          {
+            "action": 0,
+            "hold_seconds": 0.016666666666666666,
+            "successes": 1,
+            "mean_reward": -9.014631904045197
+          },
+          {
+            "action": 1,
+            "hold_seconds": 0.03333333333333333,
+            "successes": 2,
+            "mean_reward": -7.985985231963176
+          },
+          {
+            "action": 2,
+            "hold_seconds": 0.05,
+            "successes": 2,
+            "mean_reward": -7.983557863150413
+          },
+          {
+            "action": 3,
+            "hold_seconds": 0.06666666666666667,
+            "successes": 2,
+            "mean_reward": -7.981174231428619
+          },
+          {
+            "action": 4,
+            "hold_seconds": 0.08333333333333333,
+            "successes": 3,
+            "mean_reward": -6.959122091241602
+          },
+          {
+            "action": 5,
+            "hold_seconds": 0.1,
+            "successes": 4,
+            "mean_reward": -5.95055296147777
+          },
+          {
+            "action": 6,
+            "hold_seconds": 0.11666666666666667,
+            "successes": 4,
+            "mean_reward": -5.946111797646795
+          },
+          {
+            "action": 7,
+            "hold_seconds": 0.13333333333333333,
+            "successes": 4,
+            "mean_reward": -5.941762539879951
+          },
+          {
+            "action": 8,
+            "hold_seconds": 0.15,
+            "successes": 4,
+            "mean_reward": -5.937509552002647
+          },
+          {
+            "action": 9,
+            "hold_seconds": 0.16666666666666666,
+            "successes": 5,
+            "mean_reward": -4.926880729230372
+          },
+          {
+            "action": 10,
+            "hold_seconds": 0.18333333333333332,
+            "successes": 7,
+            "mean_reward": -2.935594384070695
+          },
+          {
+            "action": 11,
+            "hold_seconds": 0.2,
+            "successes": 6,
+            "mean_reward": -3.9255627721347186
+          },
+          {
+            "action": 12,
+            "hold_seconds": 0.21666666666666667,
+            "successes": 5,
+            "mean_reward": -4.906439544915702
+          },
+          {
+            "action": 13,
+            "hold_seconds": 0.23333333333333334,
+            "successes": 5,
+            "mean_reward": -4.900637151887841
+          },
+          {
+            "action": 14,
+            "hold_seconds": 0.25,
+            "successes": 3,
+            "mean_reward": -6.960114323645617
+          },
+          {
+            "action": 15,
+            "hold_seconds": 0.26666666666666666,
+            "successes": 3,
+            "mean_reward": -6.931650421863297
+          },
+          {
+            "action": 16,
+            "hold_seconds": 0.2833333333333333,
+            "successes": 4,
+            "mean_reward": -5.90295628963077
+          },
+          {
+            "action": 17,
+            "hold_seconds": 0.3,
+            "successes": 5,
+            "mean_reward": -4.866332033185399
+          },
+          {
+            "action": 18,
+            "hold_seconds": 0.31666666666666665,
+            "successes": 6,
+            "mean_reward": -3.829088582746042
+          },
+          {
+            "action": 19,
+            "hold_seconds": 0.3333333333333333,
+            "successes": 4,
+            "mean_reward": -5.861778049475841
+          },
+          {
+            "action": 20,
+            "hold_seconds": 0.35,
+            "successes": 4,
+            "mean_reward": -5.858456277720875
+          },
+          {
+            "action": 21,
+            "hold_seconds": 0.36666666666666664,
+            "successes": 4,
+            "mean_reward": -5.855222755003789
+          },
+          {
+            "action": 22,
+            "hold_seconds": 0.38333333333333336,
+            "successes": 3,
+            "mean_reward": -6.895467838265138
+          },
+          {
+            "action": 23,
+            "hold_seconds": 0.4,
+            "successes": 2,
+            "mean_reward": -7.931343666769133
+          },
+          {
+            "action": 24,
+            "hold_seconds": 0.4166666666666667,
+            "successes": 2,
+            "mean_reward": -7.929796919026896
+          },
+          {
+            "action": 25,
+            "hold_seconds": 0.43333333333333335,
+            "successes": 2,
+            "mean_reward": -7.928296505731299
+          },
+          {
+            "action": 26,
+            "hold_seconds": 0.45,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 27,
+            "hold_seconds": 0.4666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 28,
+            "hold_seconds": 0.48333333333333334,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 29,
+            "hold_seconds": 0.5,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 30,
+            "hold_seconds": 0.5166666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 31,
+            "hold_seconds": 0.5333333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 32,
+            "hold_seconds": 0.55,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 33,
+            "hold_seconds": 0.5666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 34,
+            "hold_seconds": 0.5833333333333334,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 35,
+            "hold_seconds": 0.6,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 36,
+            "hold_seconds": 0.6166666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 37,
+            "hold_seconds": 0.6333333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 38,
+            "hold_seconds": 0.65,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 39,
+            "hold_seconds": 0.6666666666666666,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 40,
+            "hold_seconds": 0.6833333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 41,
+            "hold_seconds": 0.7,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 42,
+            "hold_seconds": 0.7166666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 43,
+            "hold_seconds": 0.7333333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 44,
+            "hold_seconds": 0.75,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 45,
+            "hold_seconds": 0.7666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 46,
+            "hold_seconds": 0.7833333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 47,
+            "hold_seconds": 0.8,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 48,
+            "hold_seconds": 0.8166666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 49,
+            "hold_seconds": 0.8333333333333334,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 50,
+            "hold_seconds": 0.85,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 51,
+            "hold_seconds": 0.8666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 52,
+            "hold_seconds": 0.8833333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 53,
+            "hold_seconds": 0.9,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 54,
+            "hold_seconds": 0.9166666666666666,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 55,
+            "hold_seconds": 0.9333333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 56,
+            "hold_seconds": 0.95,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 57,
+            "hold_seconds": 0.9666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 58,
+            "hold_seconds": 0.9833333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 59,
+            "hold_seconds": 1.0,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 60,
+            "hold_seconds": 1.0166666666666666,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 61,
+            "hold_seconds": 1.0333333333333334,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 62,
+            "hold_seconds": 1.05,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 63,
+            "hold_seconds": 1.0666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 64,
+            "hold_seconds": 1.0833333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 65,
+            "hold_seconds": 1.1,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 66,
+            "hold_seconds": 1.1166666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 67,
+            "hold_seconds": 1.1333333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 68,
+            "hold_seconds": 1.15,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 69,
+            "hold_seconds": 1.1666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 70,
+            "hold_seconds": 1.1833333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 71,
+            "hold_seconds": 1.2,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 72,
+            "hold_seconds": 1.2166666666666666,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 73,
+            "hold_seconds": 1.2333333333333334,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 74,
+            "hold_seconds": 1.25,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 75,
+            "hold_seconds": 1.2666666666666666,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 76,
+            "hold_seconds": 1.2833333333333334,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 77,
+            "hold_seconds": 1.3,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 78,
+            "hold_seconds": 1.3166666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 79,
+            "hold_seconds": 1.3333333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 80,
+            "hold_seconds": 1.35,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 81,
+            "hold_seconds": 1.3666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 82,
+            "hold_seconds": 1.3833333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 83,
+            "hold_seconds": 1.4,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 84,
+            "hold_seconds": 1.4166666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 85,
+            "hold_seconds": 1.4333333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 86,
+            "hold_seconds": 1.45,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 87,
+            "hold_seconds": 1.4666666666666666,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 88,
+            "hold_seconds": 1.4833333333333334,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 89,
+            "hold_seconds": 1.5,
+            "successes": 0,
+            "mean_reward": -10.0
+          }
+        ],
+        "selected_policy": "ppo",
+        "policy_validation": {
+          "ppo": {
+            "episodes": 16,
+            "successes": 10,
+            "mean_valid_finish_speed_kmh": 228.68675123565265,
+            "mean_reward": 0.22025609784119193,
+            "oracle_feasible": null,
+            "mean_valid_speed_regret_kmh": null
+          },
+          "teacher": {
+            "episodes": 16,
+            "successes": 5,
+            "mean_valid_finish_speed_kmh": 228.72629737035862,
+            "mean_reward": -4.889528668660081,
+            "oracle_feasible": null,
+            "mean_valid_speed_regret_kmh": null
+          }
+        },
+        "test_seeds": [
+          34000,
+          34001,
+          34002,
+          34003,
+          34004,
+          34005,
+          34006,
+          34007,
+          34008,
+          34009,
+          34010,
+          34011,
+          34012,
+          34013,
+          34014,
+          34015,
+          34016,
+          34017,
+          34018,
+          34019,
+          34020,
+          34021,
+          34022,
+          34023,
+          34024,
+          34025,
+          34026,
+          34027,
+          34028,
+          34029,
+          34030,
+          34031,
+          34032,
+          34033,
+          34034,
+          34035,
+          34036,
+          34037,
+          34038,
+          34039,
+          34040,
+          34041,
+          34042,
+          34043,
+          34044,
+          34045,
+          34046,
+          34047,
+          34048,
+          34049,
+          34050,
+          34051,
+          34052,
+          34053,
+          34054,
+          34055,
+          34056,
+          34057,
+          34058,
+          34059,
+          34060,
+          34061,
+          34062,
+          34063
+        ]
+      },
+      "learned": {
+        "episodes": 64,
+        "successes": 33,
+        "mean_valid_finish_speed_kmh": 233.87846836094926,
+        "mean_reward": -1.493928187538487,
+        "oracle_feasible": 37,
+        "mean_valid_speed_regret_kmh": 1.3292983139928565
+      },
+      "fixed_duration": {
+        "episodes": 64,
+        "successes": 14,
+        "mean_valid_finish_speed_kmh": 230.46240063903127,
+        "mean_reward": -6.4121208294503305,
+        "oracle_feasible": null,
+        "mean_valid_speed_regret_kmh": null
+      },
+      "both_valid_cases": 13,
+      "mean_paired_speed_gain_kmh": 0.6422774134508787,
+      "deterministic_reload_seconds": 0.4
+    },
+    {
+      "training_seed": 43,
+      "manifest": {
+        "task": "orbit_countersteer_duration_v2",
+        "seed": 43,
+        "training_episodes": 32768,
+        "training_wall_seconds": 115.4948642909876,
+        "teacher": {
+          "sampled_states": 1024,
+          "feasible_states": 605,
+          "gradient_steps": 2000,
+          "seed_start": 5043,
+          "objective": "Best valid terminal speed over all 90 native duration rollouts"
+        },
+        "config_hash": "b80764cc5c4d016c554d16280e6c7b7fc87c2cf011ac8cf4266999d2c9600f73",
+        "skill_hash": "95b0a9f2de3b602c797d34de58223613aca8a1b8f03d1a9d5e9b24afbcc07c60",
+        "observation_names": [
+          "slip_sin",
+          "slip_cos",
+          "yaw_rate",
+          "speed",
+          "nitro_remaining",
+          "drift_time",
+          "total_drift_time"
+        ],
+        "durations_seconds": [
+          0.016666666666666666,
+          0.03333333333333333,
+          0.05,
+          0.06666666666666667,
+          0.08333333333333333,
+          0.1,
+          0.11666666666666667,
+          0.13333333333333333,
+          0.15,
+          0.16666666666666666,
+          0.18333333333333332,
+          0.2,
+          0.21666666666666667,
+          0.23333333333333334,
+          0.25,
+          0.26666666666666666,
+          0.2833333333333333,
+          0.3,
+          0.31666666666666665,
+          0.3333333333333333,
+          0.35,
+          0.36666666666666664,
+          0.38333333333333336,
+          0.4,
+          0.4166666666666667,
+          0.43333333333333335,
+          0.45,
+          0.4666666666666667,
+          0.48333333333333334,
+          0.5,
+          0.5166666666666667,
+          0.5333333333333333,
+          0.55,
+          0.5666666666666667,
+          0.5833333333333334,
+          0.6,
+          0.6166666666666667,
+          0.6333333333333333,
+          0.65,
+          0.6666666666666666,
+          0.6833333333333333,
+          0.7,
+          0.7166666666666667,
+          0.7333333333333333,
+          0.75,
+          0.7666666666666667,
+          0.7833333333333333,
+          0.8,
+          0.8166666666666667,
+          0.8333333333333334,
+          0.85,
+          0.8666666666666667,
+          0.8833333333333333,
+          0.9,
+          0.9166666666666666,
+          0.9333333333333333,
+          0.95,
+          0.9666666666666667,
+          0.9833333333333333,
+          1.0,
+          1.0166666666666666,
+          1.0333333333333334,
+          1.05,
+          1.0666666666666667,
+          1.0833333333333333,
+          1.1,
+          1.1166666666666667,
+          1.1333333333333333,
+          1.15,
+          1.1666666666666667,
+          1.1833333333333333,
+          1.2,
+          1.2166666666666666,
+          1.2333333333333334,
+          1.25,
+          1.2666666666666666,
+          1.2833333333333334,
+          1.3,
+          1.3166666666666667,
+          1.3333333333333333,
+          1.35,
+          1.3666666666666667,
+          1.3833333333333333,
+          1.4,
+          1.4166666666666667,
+          1.4333333333333333,
+          1.45,
+          1.4666666666666666,
+          1.4833333333333334,
+          1.5
+        ],
+        "physics_hz": 60,
+        "post_release_seconds": 0.5,
+        "objective": "Maximum speed after .5s neutral straight under continuous nitro; native return and stable alignment required.",
+        "initial_states": "Controlled mature-drift warm starts, not sampled driving trajectories.",
+        "train_angle_degrees": [
+          8,
+          55
+        ],
+        "train_relative_yaw_degrees": [
+          -90,
+          90
+        ],
+        "train_speed_metres_per_second": [
+          45,
+          80
+        ],
+        "selected_policy": "ppo"
+      },
+      "selection": {
+        "validation_seeds": [
+          30000,
+          30001,
+          30002,
+          30003,
+          30004,
+          30005,
+          30006,
+          30007,
+          30008,
+          30009,
+          30010,
+          30011,
+          30012,
+          30013,
+          30014,
+          30015
+        ],
+        "fixed_baseline": {
+          "action": 10,
+          "hold_seconds": 0.18333333333333332,
+          "successes": 7,
+          "mean_reward": -2.935594384070695
+        },
+        "baseline_candidates": [
+          {
+            "action": 0,
+            "hold_seconds": 0.016666666666666666,
+            "successes": 1,
+            "mean_reward": -9.014631904045197
+          },
+          {
+            "action": 1,
+            "hold_seconds": 0.03333333333333333,
+            "successes": 2,
+            "mean_reward": -7.985985231963176
+          },
+          {
+            "action": 2,
+            "hold_seconds": 0.05,
+            "successes": 2,
+            "mean_reward": -7.983557863150413
+          },
+          {
+            "action": 3,
+            "hold_seconds": 0.06666666666666667,
+            "successes": 2,
+            "mean_reward": -7.981174231428619
+          },
+          {
+            "action": 4,
+            "hold_seconds": 0.08333333333333333,
+            "successes": 3,
+            "mean_reward": -6.959122091241602
+          },
+          {
+            "action": 5,
+            "hold_seconds": 0.1,
+            "successes": 4,
+            "mean_reward": -5.95055296147777
+          },
+          {
+            "action": 6,
+            "hold_seconds": 0.11666666666666667,
+            "successes": 4,
+            "mean_reward": -5.946111797646795
+          },
+          {
+            "action": 7,
+            "hold_seconds": 0.13333333333333333,
+            "successes": 4,
+            "mean_reward": -5.941762539879951
+          },
+          {
+            "action": 8,
+            "hold_seconds": 0.15,
+            "successes": 4,
+            "mean_reward": -5.937509552002647
+          },
+          {
+            "action": 9,
+            "hold_seconds": 0.16666666666666666,
+            "successes": 5,
+            "mean_reward": -4.926880729230372
+          },
+          {
+            "action": 10,
+            "hold_seconds": 0.18333333333333332,
+            "successes": 7,
+            "mean_reward": -2.935594384070695
+          },
+          {
+            "action": 11,
+            "hold_seconds": 0.2,
+            "successes": 6,
+            "mean_reward": -3.9255627721347186
+          },
+          {
+            "action": 12,
+            "hold_seconds": 0.21666666666666667,
+            "successes": 5,
+            "mean_reward": -4.906439544915702
+          },
+          {
+            "action": 13,
+            "hold_seconds": 0.23333333333333334,
+            "successes": 5,
+            "mean_reward": -4.900637151887841
+          },
+          {
+            "action": 14,
+            "hold_seconds": 0.25,
+            "successes": 3,
+            "mean_reward": -6.960114323645617
+          },
+          {
+            "action": 15,
+            "hold_seconds": 0.26666666666666666,
+            "successes": 3,
+            "mean_reward": -6.931650421863297
+          },
+          {
+            "action": 16,
+            "hold_seconds": 0.2833333333333333,
+            "successes": 4,
+            "mean_reward": -5.90295628963077
+          },
+          {
+            "action": 17,
+            "hold_seconds": 0.3,
+            "successes": 5,
+            "mean_reward": -4.866332033185399
+          },
+          {
+            "action": 18,
+            "hold_seconds": 0.31666666666666665,
+            "successes": 6,
+            "mean_reward": -3.829088582746042
+          },
+          {
+            "action": 19,
+            "hold_seconds": 0.3333333333333333,
+            "successes": 4,
+            "mean_reward": -5.861778049475841
+          },
+          {
+            "action": 20,
+            "hold_seconds": 0.35,
+            "successes": 4,
+            "mean_reward": -5.858456277720875
+          },
+          {
+            "action": 21,
+            "hold_seconds": 0.36666666666666664,
+            "successes": 4,
+            "mean_reward": -5.855222755003789
+          },
+          {
+            "action": 22,
+            "hold_seconds": 0.38333333333333336,
+            "successes": 3,
+            "mean_reward": -6.895467838265138
+          },
+          {
+            "action": 23,
+            "hold_seconds": 0.4,
+            "successes": 2,
+            "mean_reward": -7.931343666769133
+          },
+          {
+            "action": 24,
+            "hold_seconds": 0.4166666666666667,
+            "successes": 2,
+            "mean_reward": -7.929796919026896
+          },
+          {
+            "action": 25,
+            "hold_seconds": 0.43333333333333335,
+            "successes": 2,
+            "mean_reward": -7.928296505731299
+          },
+          {
+            "action": 26,
+            "hold_seconds": 0.45,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 27,
+            "hold_seconds": 0.4666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 28,
+            "hold_seconds": 0.48333333333333334,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 29,
+            "hold_seconds": 0.5,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 30,
+            "hold_seconds": 0.5166666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 31,
+            "hold_seconds": 0.5333333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 32,
+            "hold_seconds": 0.55,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 33,
+            "hold_seconds": 0.5666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 34,
+            "hold_seconds": 0.5833333333333334,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 35,
+            "hold_seconds": 0.6,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 36,
+            "hold_seconds": 0.6166666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 37,
+            "hold_seconds": 0.6333333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 38,
+            "hold_seconds": 0.65,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 39,
+            "hold_seconds": 0.6666666666666666,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 40,
+            "hold_seconds": 0.6833333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 41,
+            "hold_seconds": 0.7,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 42,
+            "hold_seconds": 0.7166666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 43,
+            "hold_seconds": 0.7333333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 44,
+            "hold_seconds": 0.75,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 45,
+            "hold_seconds": 0.7666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 46,
+            "hold_seconds": 0.7833333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 47,
+            "hold_seconds": 0.8,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 48,
+            "hold_seconds": 0.8166666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 49,
+            "hold_seconds": 0.8333333333333334,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 50,
+            "hold_seconds": 0.85,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 51,
+            "hold_seconds": 0.8666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 52,
+            "hold_seconds": 0.8833333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 53,
+            "hold_seconds": 0.9,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 54,
+            "hold_seconds": 0.9166666666666666,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 55,
+            "hold_seconds": 0.9333333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 56,
+            "hold_seconds": 0.95,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 57,
+            "hold_seconds": 0.9666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 58,
+            "hold_seconds": 0.9833333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 59,
+            "hold_seconds": 1.0,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 60,
+            "hold_seconds": 1.0166666666666666,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 61,
+            "hold_seconds": 1.0333333333333334,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 62,
+            "hold_seconds": 1.05,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 63,
+            "hold_seconds": 1.0666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 64,
+            "hold_seconds": 1.0833333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 65,
+            "hold_seconds": 1.1,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 66,
+            "hold_seconds": 1.1166666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 67,
+            "hold_seconds": 1.1333333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 68,
+            "hold_seconds": 1.15,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 69,
+            "hold_seconds": 1.1666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 70,
+            "hold_seconds": 1.1833333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 71,
+            "hold_seconds": 1.2,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 72,
+            "hold_seconds": 1.2166666666666666,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 73,
+            "hold_seconds": 1.2333333333333334,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 74,
+            "hold_seconds": 1.25,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 75,
+            "hold_seconds": 1.2666666666666666,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 76,
+            "hold_seconds": 1.2833333333333334,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 77,
+            "hold_seconds": 1.3,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 78,
+            "hold_seconds": 1.3166666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 79,
+            "hold_seconds": 1.3333333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 80,
+            "hold_seconds": 1.35,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 81,
+            "hold_seconds": 1.3666666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 82,
+            "hold_seconds": 1.3833333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 83,
+            "hold_seconds": 1.4,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 84,
+            "hold_seconds": 1.4166666666666667,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 85,
+            "hold_seconds": 1.4333333333333333,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 86,
+            "hold_seconds": 1.45,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 87,
+            "hold_seconds": 1.4666666666666666,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 88,
+            "hold_seconds": 1.4833333333333334,
+            "successes": 0,
+            "mean_reward": -10.0
+          },
+          {
+            "action": 89,
+            "hold_seconds": 1.5,
+            "successes": 0,
+            "mean_reward": -10.0
+          }
+        ],
+        "selected_policy": "ppo",
+        "policy_validation": {
+          "ppo": {
+            "episodes": 16,
+            "successes": 11,
+            "mean_valid_finish_speed_kmh": 227.9890499754552,
+            "mean_reward": 1.228957551614596,
+            "oracle_feasible": null,
+            "mean_valid_speed_regret_kmh": null
+          },
+          "teacher": {
+            "episodes": 16,
+            "successes": 5,
+            "mean_valid_finish_speed_kmh": 228.72629737035862,
+            "mean_reward": -4.889528668660081,
+            "oracle_feasible": null,
+            "mean_valid_speed_regret_kmh": null
+          }
+        },
+        "test_seeds": [
+          34000,
+          34001,
+          34002,
+          34003,
+          34004,
+          34005,
+          34006,
+          34007,
+          34008,
+          34009,
+          34010,
+          34011,
+          34012,
+          34013,
+          34014,
+          34015,
+          34016,
+          34017,
+          34018,
+          34019,
+          34020,
+          34021,
+          34022,
+          34023,
+          34024,
+          34025,
+          34026,
+          34027,
+          34028,
+          34029,
+          34030,
+          34031,
+          34032,
+          34033,
+          34034,
+          34035,
+          34036,
+          34037,
+          34038,
+          34039,
+          34040,
+          34041,
+          34042,
+          34043,
+          34044,
+          34045,
+          34046,
+          34047,
+          34048,
+          34049,
+          34050,
+          34051,
+          34052,
+          34053,
+          34054,
+          34055,
+          34056,
+          34057,
+          34058,
+          34059,
+          34060,
+          34061,
+          34062,
+          34063
+        ]
+      },
+      "learned": {
+        "episodes": 64,
+        "successes": 34,
+        "mean_valid_finish_speed_kmh": 234.3786922633367,
+        "mean_reward": -1.2287866593083994,
+        "oracle_feasible": 37,
+        "mean_valid_speed_regret_kmh": 1.3166731156809846
+      },
+      "fixed_duration": {
+        "episodes": 64,
+        "successes": 14,
+        "mean_valid_finish_speed_kmh": 230.46240063903127,
+        "mean_reward": -6.4121208294503305,
+        "oracle_feasible": null,
+        "mean_valid_speed_regret_kmh": null
+      },
+      "both_valid_cases": 13,
+      "mean_paired_speed_gain_kmh": 0.7489758655236449,
+      "deterministic_reload_seconds": 0.4
+    }
+  ],
+  "verification": {
+    "python_tests": 69,
+    "native_ctest_executables": 2,
+    "private_parity_traces": 11,
+    "private_parity_steps": 8074,
+    "max_position_error_metres": 2.56e-13,
+    "strict_reload_and_deterministic_choices": true
+  },
+  "status": "Historical constrained pilot. Superseded by user-requested terminal-speed-only v3; alignment/yaw thresholds no longer gate reward or select teacher labels. Checkpoints intentionally incompatible with current source."
+}

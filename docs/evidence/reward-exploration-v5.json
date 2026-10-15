@@ -1,0 +1,456 @@
+{
+  "date": "2026-10-15",
+  "protocol": {
+    "validation_seed_range": [
+      21000,
+      21039
+    ],
+    "test_seed_range": [
+      22000,
+      22039
+    ],
+    "ranking": "Minimum mean start-to-fixed-finish seconds; failures charged full 20s timeout.",
+    "candidate": {
+      "preset": "dense_wall",
+      "temperature": 0.5
+    },
+    "baseline": {
+      "preset": "gather",
+      "temperature": 0.5
+    },
+    "frozen_before_test": true,
+    "training_seeds": [
+      42,
+      43
+    ],
+    "steps_per_training_run": 65536,
+    "finish": "Fixed lane-width gate 180m after sharp corner; fixed-start length250m, randomized235-250m.",
+    "note": "Pre-screen used only validation seeds. Final paired comparison retrains both presets under the finite-gate guard. Dense-only retained as a selectable ablation; not promoted from one seed."
+  },
+  "diagnosis": {
+    "counts": {
+      "zone_new_progress": 3830,
+      "independent_sustain_min": 2894,
+      "independent_yaw_into_corner": 2740,
+      "independent_line_positive": 1221,
+      "independent_released_inputs": 1425,
+      "chain_released_inputs": 1425,
+      "independent_small_angle_band": 1355,
+      "independent_mature_force_slip": 104,
+      "independent_actual_drag_drift": 319,
+      "chain_actual_drag_drift": 319,
+      "chain_mature_force_slip": 101,
+      "chain_sustain_min": 100,
+      "chain_small_angle_band": 3,
+      "chain_yaw_into_corner": 3
+    },
+    "phases": {
+      "held": 685,
+      "grip": 2545,
+      "trigger": 262,
+      "released": 157,
+      "slip": 181
+    },
+    "angle_degrees": {
+      "held": [
+        19.18363654000939,
+        73.33010249072532,
+        76.75488971553764
+      ],
+      "released": [
+        41.844006253833655,
+        64.40196503287463,
+        110.63211349112942
+      ],
+      "slip": [
+        12.411381053668498,
+        29.37700854598254,
+        51.397229878170634
+      ]
+    },
+    "mature_released_duration_quantiles": [
+      0.07833333333333332,
+      0.21666666666666667,
+      0.3166666666666666
+    ]
+  },
+  "prescreen_note": "Validation only; earlier implementation before finite-width finish guard. Not combined with final test. Training seed 42 only.",
+  "prescreen": [
+    {
+      "preset": "gather",
+      "controller": "deterministic",
+      "aggregate": {
+        "episodes": 40,
+        "successes": 0,
+        "completion_rate": 0.0,
+        "mean_capped_seconds": 20.0,
+        "mean_success_seconds": null,
+        "median_success_seconds": null,
+        "mean_finish_speed_kmh": null,
+        "mean_corner_seconds": 1.4599999999999986,
+        "mean_wall_near_seconds": 0.18791666666666665,
+        "mean_held_after_protection_seconds": 1.0412499999999996,
+        "mean_drag_drift_seconds": 0.0,
+        "mean_small_angle_drag_seconds": 0.0,
+        "mean_initiation_events": 0.925,
+        "mean_collisions": 10.425,
+        "mean_nitro_collected": 1.0,
+        "mean_nitro_used": 0.0,
+        "mean_small_boost_used": 1.9,
+        "mean_strict_target_weighted_metres": 0.0,
+        "line_rmse_metres": 4.78123718503684
+      }
+    },
+    {
+      "preset": "gather",
+      "controller": "stochastic",
+      "aggregate": {
+        "episodes": 40,
+        "successes": 32,
+        "completion_rate": 0.8,
+        "mean_capped_seconds": 11.30079796647616,
+        "mean_success_seconds": 9.1259974580952,
+        "median_success_seconds": 8.046951346591829,
+        "mean_finish_speed_kmh": 137.4366672486994,
+        "mean_corner_seconds": 4.293333333333338,
+        "mean_wall_near_seconds": 1.1812499999999984,
+        "mean_held_after_protection_seconds": 0.15458333333333332,
+        "mean_drag_drift_seconds": 0.06249999999999999,
+        "mean_small_angle_drag_seconds": 0.0,
+        "mean_initiation_events": 4.325,
+        "mean_collisions": 3.5,
+        "mean_nitro_collected": 0.275,
+        "mean_nitro_used": 1.275,
+        "mean_small_boost_used": 4.475,
+        "mean_strict_target_weighted_metres": 0.0,
+        "line_rmse_metres": 8.097597599745862
+      }
+    },
+    {
+      "preset": "gather",
+      "controller": "temperature-0.5",
+      "aggregate": {
+        "episodes": 40,
+        "successes": 40,
+        "completion_rate": 1.0,
+        "mean_capped_seconds": 7.239582135466718,
+        "mean_success_seconds": 7.239582135466718,
+        "median_success_seconds": 6.613371802269324,
+        "mean_finish_speed_kmh": 152.72851820948404,
+        "mean_corner_seconds": 2.372499999999999,
+        "mean_wall_near_seconds": 0.4699999999999997,
+        "mean_held_after_protection_seconds": 0.10124999999999999,
+        "mean_drag_drift_seconds": 0.021249999999999998,
+        "mean_small_angle_drag_seconds": 0.0,
+        "mean_initiation_events": 2.95,
+        "mean_collisions": 3.025,
+        "mean_nitro_collected": 0.225,
+        "mean_nitro_used": 1.225,
+        "mean_small_boost_used": 2.9,
+        "mean_strict_target_weighted_metres": 0.0,
+        "line_rmse_metres": 7.299994522138947
+      }
+    },
+    {
+      "preset": "dense",
+      "controller": "deterministic",
+      "aggregate": {
+        "episodes": 40,
+        "successes": 33,
+        "completion_rate": 0.825,
+        "mean_capped_seconds": 8.292373064257646,
+        "mean_success_seconds": 5.808937047585024,
+        "median_success_seconds": 5.874658796199456,
+        "mean_finish_speed_kmh": 153.90627095277426,
+        "mean_corner_seconds": 4.01750000000004,
+        "mean_wall_near_seconds": 0.8570833333333322,
+        "mean_held_after_protection_seconds": 0.06000000000000005,
+        "mean_drag_drift_seconds": 0.013749999999999998,
+        "mean_small_angle_drag_seconds": 0.0,
+        "mean_initiation_events": 0.25,
+        "mean_collisions": 2.15,
+        "mean_nitro_collected": 0.0,
+        "mean_nitro_used": 1.0,
+        "mean_small_boost_used": 0.425,
+        "mean_strict_target_weighted_metres": 0.0,
+        "line_rmse_metres": 5.8108321394707545
+      }
+    },
+    {
+      "preset": "dense",
+      "controller": "stochastic",
+      "aggregate": {
+        "episodes": 40,
+        "successes": 34,
+        "completion_rate": 0.85,
+        "mean_capped_seconds": 11.030222091333723,
+        "mean_success_seconds": 9.44732010745144,
+        "median_success_seconds": 9.090826756398267,
+        "mean_finish_speed_kmh": 133.17807637494585,
+        "mean_corner_seconds": 5.157083333333345,
+        "mean_wall_near_seconds": 1.2583333333333315,
+        "mean_held_after_protection_seconds": 0.07875,
+        "mean_drag_drift_seconds": 0.07958333333333333,
+        "mean_small_angle_drag_seconds": 0.0008333333333333333,
+        "mean_initiation_events": 4.8,
+        "mean_collisions": 2.9,
+        "mean_nitro_collected": 0.025,
+        "mean_nitro_used": 1.025,
+        "mean_small_boost_used": 3.7,
+        "mean_strict_target_weighted_metres": 0.0,
+        "line_rmse_metres": 7.617072460668083
+      }
+    },
+    {
+      "preset": "dense",
+      "controller": "temperature-0.5",
+      "aggregate": {
+        "episodes": 40,
+        "successes": 40,
+        "completion_rate": 1.0,
+        "mean_capped_seconds": 7.15402159543121,
+        "mean_success_seconds": 7.15402159543121,
+        "median_success_seconds": 6.7758808696192006,
+        "mean_finish_speed_kmh": 162.88848592263258,
+        "mean_corner_seconds": 2.854583333333328,
+        "mean_wall_near_seconds": 0.6229166666666663,
+        "mean_held_after_protection_seconds": 0.05583333333333333,
+        "mean_drag_drift_seconds": 0.05083333333333333,
+        "mean_small_angle_drag_seconds": 0.0,
+        "mean_initiation_events": 3.625,
+        "mean_collisions": 2.125,
+        "mean_nitro_collected": 0.0,
+        "mean_nitro_used": 1.0,
+        "mean_small_boost_used": 2.375,
+        "mean_strict_target_weighted_metres": 0.0,
+        "line_rmse_metres": 6.638027449851242
+      }
+    },
+    {
+      "preset": "dense_wall",
+      "controller": "deterministic",
+      "aggregate": {
+        "episodes": 40,
+        "successes": 0,
+        "completion_rate": 0.0,
+        "mean_capped_seconds": 20.0,
+        "mean_success_seconds": null,
+        "median_success_seconds": null,
+        "mean_finish_speed_kmh": null,
+        "mean_corner_seconds": 12.952916666666878,
+        "mean_wall_near_seconds": 4.042916666666657,
+        "mean_held_after_protection_seconds": 0.0,
+        "mean_drag_drift_seconds": 0.0,
+        "mean_small_angle_drag_seconds": 0.0,
+        "mean_initiation_events": 0.0,
+        "mean_collisions": 7.9,
+        "mean_nitro_collected": 0.0,
+        "mean_nitro_used": 1.0,
+        "mean_small_boost_used": 0.0,
+        "mean_strict_target_weighted_metres": 0.0,
+        "line_rmse_metres": 5.8807575373722
+      }
+    },
+    {
+      "preset": "dense_wall",
+      "controller": "stochastic",
+      "aggregate": {
+        "episodes": 40,
+        "successes": 39,
+        "completion_rate": 0.975,
+        "mean_capped_seconds": 9.40277748427362,
+        "mean_success_seconds": 9.131053830024225,
+        "median_success_seconds": 8.189063857006497,
+        "mean_finish_speed_kmh": 131.59518260233966,
+        "mean_corner_seconds": 3.7425000000000117,
+        "mean_wall_near_seconds": 0.7616666666666659,
+        "mean_held_after_protection_seconds": 0.11124999999999999,
+        "mean_drag_drift_seconds": 0.06749999999999999,
+        "mean_small_angle_drag_seconds": 0.0,
+        "mean_initiation_events": 3.975,
+        "mean_collisions": 2.8,
+        "mean_nitro_collected": 0.075,
+        "mean_nitro_used": 1.075,
+        "mean_small_boost_used": 4.3,
+        "mean_strict_target_weighted_metres": 0.0,
+        "line_rmse_metres": 6.858094957937375
+      }
+    },
+    {
+      "preset": "dense_wall",
+      "controller": "temperature-0.5",
+      "aggregate": {
+        "episodes": 40,
+        "successes": 40,
+        "completion_rate": 1.0,
+        "mean_capped_seconds": 6.7929752331351505,
+        "mean_success_seconds": 6.7929752331351505,
+        "median_success_seconds": 6.456885103238836,
+        "mean_finish_speed_kmh": 153.42983423787862,
+        "mean_corner_seconds": 2.1879166666666636,
+        "mean_wall_near_seconds": 0.4091666666666665,
+        "mean_held_after_protection_seconds": 0.07833333333333332,
+        "mean_drag_drift_seconds": 0.03625,
+        "mean_small_angle_drag_seconds": 0.0,
+        "mean_initiation_events": 2.825,
+        "mean_collisions": 2.675,
+        "mean_nitro_collected": 0.125,
+        "mean_nitro_used": 1.125,
+        "mean_small_boost_used": 2.675,
+        "mean_strict_target_weighted_metres": 0.0,
+        "line_rmse_metres": 6.133465390798097
+      }
+    }
+  ],
+  "final_runs": [
+    {
+      "preset": "gather",
+      "training_seed": 42,
+      "training_steps": 65536,
+      "config_hash": "b80764cc5c4d016c554d16280e6c7b7fc87c2cf011ac8cf4266999d2c9600f73",
+      "implementation_hash": "d9a624f28a8e187e65e4ff9d31ca7b30c3c57df7b165f09e4b945da6ddad6ae5",
+      "course_hash": "c773457db908fa6a40942427f9d10ea2ff6580602825db32edec0a12fabb8c08",
+      "training_wall_seconds": 80.39497958298307,
+      "aggregate": {
+        "episodes": 40,
+        "successes": 40,
+        "completion_rate": 1.0,
+        "mean_capped_seconds": 6.839515975574482,
+        "mean_success_seconds": 6.839515975574482,
+        "median_success_seconds": 6.340885937309157,
+        "mean_finish_speed_kmh": 156.50872955955933,
+        "mean_corner_seconds": 2.175416666666664,
+        "mean_wall_near_seconds": 0.42625,
+        "mean_held_after_protection_seconds": 0.11458333333333333,
+        "mean_drag_drift_seconds": 0.04458333333333333,
+        "mean_small_angle_drag_seconds": 0.00125,
+        "mean_initiation_events": 2.675,
+        "mean_collisions": 3.125,
+        "mean_nitro_collected": 0.4,
+        "mean_nitro_used": 1.375,
+        "mean_small_boost_used": 2.8,
+        "mean_strict_target_weighted_metres": 0.0,
+        "line_rmse_metres": 7.229430971722364
+      }
+    },
+    {
+      "preset": "gather",
+      "training_seed": 43,
+      "training_steps": 65536,
+      "config_hash": "b80764cc5c4d016c554d16280e6c7b7fc87c2cf011ac8cf4266999d2c9600f73",
+      "implementation_hash": "d9a624f28a8e187e65e4ff9d31ca7b30c3c57df7b165f09e4b945da6ddad6ae5",
+      "course_hash": "c773457db908fa6a40942427f9d10ea2ff6580602825db32edec0a12fabb8c08",
+      "training_wall_seconds": 80.34661204100121,
+      "aggregate": {
+        "episodes": 40,
+        "successes": 39,
+        "completion_rate": 0.975,
+        "mean_capped_seconds": 6.97146348507126,
+        "mean_success_seconds": 6.637398446226933,
+        "median_success_seconds": 6.1426648291168044,
+        "mean_finish_speed_kmh": 159.93078734703894,
+        "mean_corner_seconds": 2.4891666666666663,
+        "mean_wall_near_seconds": 0.7216666666666665,
+        "mean_held_after_protection_seconds": 0.13333333333333333,
+        "mean_drag_drift_seconds": 0.02625,
+        "mean_small_angle_drag_seconds": 0.0,
+        "mean_initiation_events": 2.95,
+        "mean_collisions": 2.75,
+        "mean_nitro_collected": 0.25,
+        "mean_nitro_used": 1.125,
+        "mean_small_boost_used": 2.4,
+        "mean_strict_target_weighted_metres": 0.0,
+        "line_rmse_metres": 7.093080480590601
+      }
+    },
+    {
+      "preset": "dense_wall",
+      "training_seed": 42,
+      "training_steps": 65536,
+      "config_hash": "b80764cc5c4d016c554d16280e6c7b7fc87c2cf011ac8cf4266999d2c9600f73",
+      "implementation_hash": "d9a624f28a8e187e65e4ff9d31ca7b30c3c57df7b165f09e4b945da6ddad6ae5",
+      "course_hash": "c773457db908fa6a40942427f9d10ea2ff6580602825db32edec0a12fabb8c08",
+      "training_wall_seconds": 96.22907866700552,
+      "aggregate": {
+        "episodes": 40,
+        "successes": 40,
+        "completion_rate": 1.0,
+        "mean_capped_seconds": 7.296950841195058,
+        "mean_success_seconds": 7.296950841195058,
+        "median_success_seconds": 6.637894525316372,
+        "mean_finish_speed_kmh": 155.25057689865503,
+        "mean_corner_seconds": 2.612083333333335,
+        "mean_wall_near_seconds": 0.5074999999999998,
+        "mean_held_after_protection_seconds": 0.07916666666666666,
+        "mean_drag_drift_seconds": 0.0675,
+        "mean_small_angle_drag_seconds": 0.0008333333333333333,
+        "mean_initiation_events": 3.175,
+        "mean_collisions": 2.575,
+        "mean_nitro_collected": 0.175,
+        "mean_nitro_used": 1.175,
+        "mean_small_boost_used": 2.875,
+        "mean_strict_target_weighted_metres": 0.0,
+        "line_rmse_metres": 6.46934064627727
+      }
+    },
+    {
+      "preset": "dense_wall",
+      "training_seed": 43,
+      "training_steps": 65536,
+      "config_hash": "b80764cc5c4d016c554d16280e6c7b7fc87c2cf011ac8cf4266999d2c9600f73",
+      "implementation_hash": "d9a624f28a8e187e65e4ff9d31ca7b30c3c57df7b165f09e4b945da6ddad6ae5",
+      "course_hash": "c773457db908fa6a40942427f9d10ea2ff6580602825db32edec0a12fabb8c08",
+      "training_wall_seconds": 97.27750083402498,
+      "aggregate": {
+        "episodes": 40,
+        "successes": 36,
+        "completion_rate": 0.9,
+        "mean_capped_seconds": 10.025742756903103,
+        "mean_success_seconds": 8.91749195211456,
+        "median_success_seconds": 7.788556076465689,
+        "mean_finish_speed_kmh": 154.5018229090376,
+        "mean_corner_seconds": 3.7450000000000085,
+        "mean_wall_near_seconds": 0.9895833333333326,
+        "mean_held_after_protection_seconds": 0.002916666666666667,
+        "mean_drag_drift_seconds": 0.12083333333333338,
+        "mean_small_angle_drag_seconds": 0.00041666666666666664,
+        "mean_initiation_events": 1.325,
+        "mean_collisions": 2.5,
+        "mean_nitro_collected": 0.025,
+        "mean_nitro_used": 1.025,
+        "mean_small_boost_used": 1.45,
+        "mean_strict_target_weighted_metres": 0.0,
+        "line_rmse_metres": 6.4033627935051225
+      }
+    }
+  ],
+  "pooled": {
+    "gather": {
+      "training_seeds": 2,
+      "evaluations": 80,
+      "successes": 79,
+      "mean_capped_seconds": 6.905489730322871
+    },
+    "dense_wall": {
+      "training_seeds": 2,
+      "evaluations": 80,
+      "successes": 76,
+      "mean_capped_seconds": 8.661346799049081
+    }
+  },
+  "conclusion": "Do not promote dense_wall: it is slower on both final training seeds. Gather remains default. None demonstrates sustained small-angle out-in-out drag drift.",
+  "limitations": [
+    "Only two training seeds; 40 paired randomized start seeds per model, not 80 independent training runs.",
+    "Start/action sampling share per-episode seeds but policies consume different trajectories. Controller temperature 0.5 selected before test.",
+    "One training-only bottle, warm start; these are targeted segments, not legal-start lap records.",
+    "Wall proximity and collision counts are proxies; native collision solver and parameters unchanged."
+  ],
+  "verification": {
+    "python_tests": 63,
+    "native_ctest_executables": 2,
+    "private_parity_traces": 11,
+    "private_parity_steps": 8074,
+    "max_position_error_metres": 2.56e-13
+  },
+  "status": "Historical diagnostic only: speed-dependent sustain-angle shaping was incorrect. Not evidence for current reward version7. Time measurements remain actual gate times."
+}
