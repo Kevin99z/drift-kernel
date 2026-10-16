@@ -27,6 +27,7 @@ from .corner_teacher import CornerTeacher, TeacherParams, run_episode
 from .countersteer import slip_angle
 from .env import ACTION_SCHEMA, configuration_hash
 from .frozen_countersteer import FrozenCountersteer
+from .native_identity import recorded
 from . import human_demo
 from .replay import save_replay
 from .study import aggregate_trials, choose_action
@@ -40,7 +41,7 @@ def corner_hash():
     for name in ('corner_env.py','frozen_countersteer.py','train_corner.py','corner_teacher.py','corner_value.py','track.py','countersteer_v2.py',
                  'corner_metrics.py','human_demo.py'):
         h.update(Path(__file__).with_name(name).read_bytes())
-    return h.hexdigest()
+    return recorded(h.hexdigest())
 
 
 # v2: the reward is time + terminal pricing + shaping_weight x shaping; the weight is part of the task name.
@@ -374,6 +375,11 @@ def main():
     p.add_argument('--critic-refit-episodes',type=int,default=0,
                    help='On resume, fit only the critic on this many episodes of the unchanged actor under the new reward')
     p.add_argument('--critic-refit-seed',type=int,default=400000);p.add_argument('--critic-refit-epochs',type=int,default=30)
+    p.add_argument('--vec-env',choices=('dummy','batch'),default='dummy',
+                   help='batch: PPO rollouts from the batched C++ environment (validation/evaluation keep the Python environment)')
+    p.add_argument('--batch-precision',choices=('float64','float32'),default='float64',
+                   help='float64 reproduces the Python environment bit for bit; float32 is the CPU reference of the GPU build')
+    p.add_argument('--skill-inference',choices=('torch','exact','numpy'),default='torch',help='Frozen-skill inference in the batch')
     args=p.parse_args()
     if args.critic_refit_episodes<0 or args.critic_refit_epochs<=0 or (args.critic_refit_episodes and not args.resume):
         p.error('Critic refit needs --resume, non-negative episodes and positive epochs')
@@ -382,7 +388,8 @@ def main():
     if args.human_replay and (args.teacher_episodes or args.resume or not args.track or args.human_perturbations<0 or args.human_epochs<=0):
         p.error('Human warm start needs a corner track and a fresh policy, and excludes the teacher warm start')
     if args.shaping_step and not args.resume:p.error('--shaping-step continues an existing checkpoint')
-    if min(args.steps,args.checkpoint_period,args.validation_episodes,args.envs,args.threads,args.episodes)<=0 or args.warmup_steps<0 or args.envs>32:
+    if (min(args.steps,args.checkpoint_period,args.validation_episodes,args.envs,args.threads,args.episodes)<=0 or args.warmup_steps<0
+            or args.envs>(32 if args.vec_env=='dummy' else 4096)):
         p.error('Positive bounded training/evaluation counts required')
     if (args.teacher_episodes<0 or args.teacher_epochs<=0 or args.teacher_dagger<0 or (args.teacher_dagger and not args.teacher_episodes)
             or not args.learning_rate>0 or args.ent_coef<0):p.error('Invalid warm-start or optimizer settings')
@@ -458,13 +465,22 @@ def run_manifest(args,config,skill,track=None):
                      'training_resets':'SB3 DummyVecEnv seeded from the policy seed; randomized starts'}}
 
 
+def training_vec_env(args,config,skill,track,milestones,objective,weight):
+    """Python FrozenCornerEnv instances (default), or the batched C++ environment (opt-in, same task semantics)."""
+    if getattr(args,'vec_env','dummy')=='batch':
+        from .batch_vec_env import BatchCornerVecEnv
+        return BatchCornerVecEnv(config,skill,args.envs,track=track,reward_preset=args.reward_preset,milestones=milestones,objective=objective,
+                                 shaping_weight=weight,require_exit=False,precision=args.batch_precision,skill_inference=args.skill_inference)
+    return DummyVecEnv([lambda:Monitor(FrozenCornerEnv(config,skill,require_exit=False,reward_preset=args.reward_preset,milestones=milestones,
+                                                       objective=objective,track=track,shaping_weight=weight))
+                        for _ in range(args.envs)])
+
+
 def train(args,config,skill,track=None):
     milestones=args.milestones;objective=args.objective;weight=args.shaping_weight
     probe=FrozenCornerEnv(config,skill,reward_preset=args.reward_preset,milestones=milestones,objective=objective,track=track,shaping_weight=weight)
     check_env(probe,warn=True);observations=probe.observation_names;probe.close()
-    vec=DummyVecEnv([lambda:Monitor(FrozenCornerEnv(config,skill,require_exit=False,reward_preset=args.reward_preset,milestones=milestones,
-                                                    objective=objective,track=track,shaping_weight=weight))
-                     for _ in range(args.envs)]);vec.seed(args.seed)
+    vec=training_vec_env(args,config,skill,track,milestones,objective,weight);vec.seed(args.seed)
     if args.resume:
         model,metadata=load_corner_policy(args.resume,config,skill,track)
         check_resume_reward(metadata,args.reward_preset,milestones,objective,weight,args.shaping_step)

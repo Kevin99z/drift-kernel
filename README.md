@@ -8,7 +8,7 @@ The core has no rendering, Python, Node or third-party runtime dependency. The c
 
 ## Build and test
 
-Requires C++17 and CMake 3.16+:
+Requires C++17 and CMake 3.18+:
 
 ```sh
 cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Debug
@@ -58,8 +58,20 @@ The right-angle study times a fixed finish 180m beyond the bend. A separate [Orb
 
 [Frozen countersteer corner training](docs/frozen-corner-training.md) exports that actor to checksummed NumPy weights, then trains a separate 20Hz driving PPO around it. The subpolicy executes at 60Hz and never receives optimizer updates. Whole-corner checkpoints are selected by failure-capped elapsed time, with disjoint validation/test starts and optional native duration audits on reached states.
 
+## Batched environment and CUDA
+
+The kernel is a single Real-templated source: the host `double` build stays the judge (bit-identical to the pre-refactor kernel), and the same code compiles as `float` on the CPU and as CUDA device code (one thread per environment). The right-angle `FrozenCornerEnv` runs as a batched C++ loop; in double it reproduces the Python environment bit for bit, about 22x faster on one CPU thread. The frozen countersteer actor still runs in NumPy/PyTorch between the 60Hz ticks.
+
+```sh
+.venv/bin/python scripts/build-python.py            # _native, _batch (double), _batch_f32 (float)
+cmake -S . -B build/cuda -DDK_PYTHON=ON -DDK_CUDA=ON  # adds _batch_cuda for sm_89 (needs nvcc)
+PYTHON=.venv/bin/python scripts/gpu/run_4090.sh      # build, parity and benchmarks on an RTX 4090
+```
+
+See [GPU design, gate results, float-vs-double findings and risks](docs/gpu.md).
+
 ## Scope and next work
 
-Static 3D contact is implemented. Track animation, moving obstacles, forced paths/teleports, changing gravity frames, original-game route gates and lap timing are not yet ported. The Python layer implements gates/timing for the authored training course. The Node adapter rejects unsupported takeover/trigger state; it never quietly substitutes a flat solver. Packed native batch stepping, browser WebAssembly bindings and advanced-course curricula remain subsequent work. Python PPO now uses persistent native instances through Gymnasium. The browser game still uses its TypeScript reference while this kernel is validated.
+Static 3D contact is implemented. Track animation, moving obstacles, forced paths/teleports, changing gravity frames, original-game route gates and lap timing are not yet ported. The Python layer implements gates/timing for the authored training course. The Node adapter rejects unsupported takeover/trigger state; it never quietly substitutes a flat solver. A packed native batch (CPU, and CUDA prepared but not yet run on a GPU) now exists for the corner environment; browser WebAssembly bindings and advanced-course curricula remain subsequent work. Python PPO now uses persistent native instances through Gymnasium. The browser game still uses its TypeScript reference while this kernel is validated.
 
 No public remote has been created. An open-source license has not yet been selected.

@@ -4,3 +4,4 @@
 /.local/
 /python/**/__pycache__/
 *.egg-info/
+/scripts/**/__pycache__/
