@@ -2,6 +2,7 @@
 // cuda/batch_kernels.cu. Device buffers are exposed through __cuda_array_interface__, so torch.as_tensor(view,
 // device='cuda') aliases them without a copy. Every call takes the CUDA stream to run on (torch's current stream).
 #include "batch_config.hpp"
+#include <pybind11/stl.h>
 #include "../../cuda/gpu_batch.hpp"
 
 using namespace driftkernel;
