@@ -12,9 +12,10 @@ import numpy as np
 from . import countersteer_v2 as v2
 from .countersteer import DURATIONS, OBSERVATION_NAMES, duration_observation, require_orbit
 from .env import configuration_hash
+from .native_identity import CORE_SOURCES, recorded
 
 NATIVE_SOURCES=('include/driftkernel/kernel.hpp','src/kernel.cpp','src/dynamics.cpp','src/boost.cpp',
-                'src/contact.cpp','bindings/python/module.cpp','python/drift_kernel/countersteer.py')
+                'src/contact.cpp','bindings/python/module.cpp','python/drift_kernel/countersteer.py')+CORE_SOURCES
 # v1 availability as originally enforced by the corner wrapper; v2 manifests record their own.
 V1_AVAILABILITY={'slip_degrees':[8.,55.],'speed_mps':[45.,80.],'relative_yaw_degrees':[-90.,90.]}
 
@@ -24,7 +25,7 @@ def native_fingerprint(extra=()):
     digest=hashlib.sha256()
     for name in NATIVE_SOURCES+tuple(extra):
         digest.update(name.encode());digest.update((root/name).read_bytes())
-    return digest.hexdigest()
+    return recorded(digest.hexdigest())
 
 
 def native_fingerprint_v2():

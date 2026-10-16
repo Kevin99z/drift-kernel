@@ -19,6 +19,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 from .config import load_config, synthetic_config
 from .curriculum import Curriculum
 from .env import ACTION_SCHEMA, OBSERVATION_SCHEMA_VERSION, REWARD_VERSION, STAGES, DriftEnv, configuration_hash
+from .native_identity import CORE_SOURCES, recorded
 from .replay import frame, save_replay
 from .rewards import REWARD_PRESETS
 
@@ -46,14 +47,15 @@ def implementation_hash():
     digest = hashlib.sha256()
     paths = ['include/driftkernel/kernel.hpp', 'src/kernel.cpp', 'src/dynamics.cpp',
              'src/boost.cpp', 'src/contact.cpp', 'bindings/python/module.cpp',
-             'python/drift_kernel/env.py', 'python/drift_kernel/course.py', 'python/drift_kernel/rewards.py']
+             'python/drift_kernel/env.py', 'python/drift_kernel/course.py', 'python/drift_kernel/rewards.py',
+             *CORE_SOURCES]
     for name in paths:
         path = root / name
         if not path.is_file():
             raise RuntimeError('Training currently requires a source checkout for versioned checkpoints')
         digest.update(name.encode())
         digest.update(path.read_bytes())
-    return digest.hexdigest()
+    return recorded(digest.hexdigest())
 
 
 def evaluate(model, config, stage, episodes, seed, output, reward_preset='gather'):

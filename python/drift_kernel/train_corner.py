@@ -27,6 +27,7 @@ from .corner_teacher import CornerTeacher, TeacherParams, run_episode
 from .countersteer import slip_angle
 from .env import ACTION_SCHEMA, configuration_hash
 from .frozen_countersteer import FrozenCountersteer
+from .native_identity import recorded
 from . import human_demo
 from .replay import save_replay
 from .study import aggregate_trials, choose_action
@@ -40,7 +41,7 @@ def corner_hash():
     for name in ('corner_env.py','frozen_countersteer.py','train_corner.py','corner_teacher.py','corner_value.py','track.py','countersteer_v2.py',
                  'corner_metrics.py','human_demo.py'):
         h.update(Path(__file__).with_name(name).read_bytes())
-    return h.hexdigest()
+    return recorded(h.hexdigest())
 
 
 # v2: the reward is time + terminal pricing + shaping_weight x shaping; the weight is part of the task name.
