@@ -12,7 +12,7 @@ import numpy as np
 from .countersteer import require_orbit, slip_angle
 from .env import DriftEnv, configuration_hash
 from .replay import frame
-from .rewards import corner_line_score
+from .rewards import CORNER_ZONE_METRES, corner_line_score
 from .study import METRICS, measure_state
 
 
@@ -118,9 +118,15 @@ class CountersteerControl:
         self.starts=copy.deepcopy(saved['starts'])
 
 
+TRANSITION_STAGES=('no_zone_drift','no_apex_drag','never_available','available_not_called',
+                   'called_not_qualified','qualified_not_finished','complete')
+# One-time per episode; each event pays at most once, so repeated presses or loitering cannot farm them.
+MILESTONES={'zone_drift':1.,'apex_drag':2.,'window':2.,'qualified_call':3.,'qualified_exit':5.}
+
+
 class FrozenCornerEnv(gym.Env):
     metadata={'render_modes':[]}
-    def __init__(self,config,skill,require_exit=True,record=False,diagnostics=False,reward_preset='gather'):
+    def __init__(self,config,skill,require_exit=True,record=False,diagnostics=False,reward_preset='gather',milestones=False):
         super().__init__();require_orbit(config)
         if skill.manifest['config_hash']!=configuration_hash({**config,'dt':1/60}):raise ValueError('Skill configuration mismatch')
         self.base=_TickEnv(config,stage='right_angle',decision_hz=60,reward_preset=reward_preset)
@@ -128,25 +134,44 @@ class FrozenCornerEnv(gym.Env):
         self.config=self.base.config;self.course=self.base.course;self.skill=skill
         self.controller=CountersteerControl(skill,self.config['parameters'])
         self.action_space=self.base.action_space;self.record=record;self.frames=[]
-        self.diagnostics=bool(diagnostics or record)
+        self.diagnostics=bool(diagnostics or record);self.milestones=bool(milestones)
         self.require_exit=self.next_require_exit=bool(require_exit)
         self.drag_seen=False;self.return_drag_qualified=False;self.qualified_exits=0;self.constraint_cost=0.;self.metrics=dict.fromkeys(METRICS,0.)
+        self._reset_transition()
         self.line_distance=self.line_squared_error=0.;self.last_info={};self.done=True
         self.observation_names=(*self.base.observation_names,'countersteer_hold','countersteer_neutral',
             'countersteer_available','countersteer_completed','drag_seen_at_apex','requires_countersteer_exit')
         self.observation_space=gym.spaces.Box(-10.,10.,shape=(len(self.observation_names),),dtype=np.float32)
         self.fingerprint=configuration_hash({'base':self.base.environment_hash,'skill':skill.fingerprint,
-            'wrapper':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'diagnostics':self.diagnostics})
+            'wrapper':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'diagnostics':self.diagnostics,
+            'milestones':self.milestones})
 
     @property
     def state(self):return self.base.state
 
     def set_required_exit(self,value):self.next_require_exit=bool(value)
 
+    def _reset_transition(self):
+        self.zone_drift_seen=self.drag_seen_ever=False;self.window_ticks=0
+        self.milestones_paid=[];self.milestone_reward=0.
+
+    def _milestone(self,name):
+        if not self.milestones or name in self.milestones_paid:return 0.
+        self.milestones_paid.append(name);self.milestone_reward+=MILESTONES[name];return MILESTONES[name]
+
+    def transition_stage(self,success):
+        if success:return 'complete'
+        if self.qualified_exits:return 'qualified_not_finished'
+        if self.controller.calls:return 'called_not_qualified'
+        if self.window_ticks:return 'available_not_called'
+        if self.drag_seen_ever:return 'never_available'
+        return 'no_apex_drag' if self.zone_drift_seen else 'no_zone_drift'
+
     def reset(self,*,seed=None,options=None):
         super().reset(seed=seed);self.base.reset(seed=seed,options=options)
         self.require_exit=self.next_require_exit;self.controller=CountersteerControl(self.skill,self.config['parameters'])
         self.drag_seen=False;self.return_drag_qualified=False;self.qualified_exits=0;self.constraint_cost=0.;self.metrics=dict.fromkeys(METRICS,0.)
+        self._reset_transition()
         self.line_distance=self.line_squared_error=0.;self.done=False
         self.last_info=self._info(self.base._info())
         self.frames=[frame(self.state,self.last_info)] if self.record else []
@@ -165,8 +190,11 @@ class FrozenCornerEnv(gym.Env):
                     native_return_ticks=self.controller.native_return_ticks,require_countersteer_exit=self.require_exit,
                     drag_seen_at_apex=self.drag_seen,skill_fingerprint=self.skill.fingerprint,
                     line_distance=self.line_distance,line_squared_error=self.line_squared_error,
-                    nitro_collected=self.state['nitroCollected'])
-        info['reward_totals']={**base['reward_totals'],'exit_constraint':self.constraint_cost}
+                    nitro_collected=self.state['nitroCollected'],zone_drift_seen=self.zone_drift_seen,
+                    drag_seen_ever=self.drag_seen_ever,window_ticks=self.window_ticks,
+                    milestones_paid=list(self.milestones_paid),
+                    transition_stage=self.transition_stage(bool(base.get('is_success'))))
+        info['reward_totals']={**base['reward_totals'],'exit_constraint':self.constraint_cost,'milestones':self.milestone_reward}
         return info
 
     def step(self,action):
@@ -180,7 +208,9 @@ class FrozenCornerEnv(gym.Env):
             if previous['phase']=='grip' and not self.controller.active:self.drag_seen=False
             calls=self.controller.calls
             effective=self.controller.command(previous,a.astype(np.int64).tolist())
-            if self.controller.calls>calls:self.return_drag_qualified=self.drag_seen
+            if self.controller.calls>calls:
+                self.return_drag_qualified=self.drag_seen
+                if self.drag_seen:reward+=self._milestone('qualified_call')
             self.base.suppress_observation=True
             try:_,r,terminated,truncated,base_info=self.base.step(effective)
             finally:self.base.suppress_observation=False
@@ -197,11 +227,16 @@ class FrozenCornerEnv(gym.Env):
                     self.line_distance+=credit;self.line_squared_error+=error*error*credit
             target=self.course.right_angle_corners[base_info['target_corner_index']][0]
             target_offset=(self.base.projection.s-target+self.course.length/2)%self.course.length-self.course.length/2
-            if (abs(target_offset)<=10 and credit>0 and not effective[2] and self.controller.mature(self.state)
-                    and self.state['phase'] in ('slip','released')):self.drag_seen=True
+            released_drift=(not effective[2] and self.controller.mature(self.state) and self.state['phase'] in ('slip','released'))
+            if released_drift and abs(target_offset)<=CORNER_ZONE_METRES and not self.controller.active:
+                self.zone_drift_seen=True;reward+=self._milestone('zone_drift')
+            if abs(target_offset)<=10 and credit>0 and released_drift:
+                self.drag_seen=self.drag_seen_ever=True;reward+=self._milestone('apex_drag')
+            if self.drag_seen and not self.controller.active and self.controller.available_ticks(self.state):
+                self.window_ticks+=1;reward+=self._milestone('window')
             completed=self.controller.advance(self.base.sim.telemetry)
             if completed and self.controller.current_return_ticks>0 and self.return_drag_qualified and target_offset>=0:
-                self.qualified_exits+=1
+                self.qualified_exits+=1;reward+=self._milestone('qualified_exit')
             if base_info['is_success'] and self.require_exit and not self.qualified_exits:
                 self.constraint_cost-=120.;reward-=120.
                 base_info={**base_info,'is_success':False,'reason':'missing_countersteer_exit'}
@@ -219,14 +254,23 @@ class FrozenCornerEnv(gym.Env):
             'require_exit':self.require_exit,'next_require_exit':self.next_require_exit,'drag_seen':self.drag_seen,
             'return_drag_qualified':self.return_drag_qualified,
             'qualified_exits':self.qualified_exits,'constraint_cost':self.constraint_cost,'metrics':self.metrics,
-            'line_distance':self.line_distance,'line_squared_error':self.line_squared_error,'done':self.done,'last_info':self.last_info})
+            'line_distance':self.line_distance,'line_squared_error':self.line_squared_error,'done':self.done,'last_info':self.last_info,
+            'zone_drift_seen':self.zone_drift_seen,'drag_seen_ever':self.drag_seen_ever,'window_ticks':self.window_ticks,
+            'milestones_paid':self.milestones_paid,'milestone_reward':self.milestone_reward})
 
     def restore(self,saved):
         data=copy.deepcopy(saved)
         if data['fingerprint']!=self.fingerprint:raise ValueError('Corner snapshot fingerprint mismatch')
         self.controller.validate(data['controller'])
-        if any(not isinstance(data[k],bool) for k in ('require_exit','next_require_exit','drag_seen','return_drag_qualified','done')):
+        if any(not isinstance(data[k],bool) for k in ('require_exit','next_require_exit','drag_seen','return_drag_qualified','done',
+                                                       'zone_drift_seen','drag_seen_ever')):
             raise ValueError('Invalid corner snapshot flags')
+        paid=data['milestones_paid']
+        if (not isinstance(paid,list) or len(set(paid))!=len(paid) or not set(paid)<=set(MILESTONES)
+                or (paid and not self.milestones) or isinstance(data['window_ticks'],bool)
+                or not isinstance(data['window_ticks'],int) or data['window_ticks']<0
+                or not math.isclose(data['milestone_reward'],sum(MILESTONES[k] for k in paid))):
+            raise ValueError('Invalid corner transition bookkeeping')
         if not isinstance(data['qualified_exits'],int) or not 0<=data['qualified_exits']<=data['controller']['completed']:
             raise ValueError('Invalid qualified exits')
         if set(data['metrics'])!=set(METRICS) or any(not math.isfinite(v) or v<0 for v in data['metrics'].values()):
@@ -234,7 +278,8 @@ class FrozenCornerEnv(gym.Env):
         if any(not math.isfinite(data[k]) for k in ('constraint_cost','line_distance','line_squared_error')):
             raise ValueError('Invalid corner counters')
         self.base.restore(data['base']);self.controller.restore(data['controller'])
-        for k in ('require_exit','next_require_exit','drag_seen','return_drag_qualified','qualified_exits','constraint_cost','metrics','line_distance','line_squared_error','done','last_info'):
+        for k in ('require_exit','next_require_exit','drag_seen','return_drag_qualified','qualified_exits','constraint_cost','metrics','line_distance','line_squared_error','done','last_info',
+                  'zone_drift_seen','drag_seen_ever','window_ticks','milestones_paid','milestone_reward'):
             setattr(self,k,data[k])
 
     def close(self):self.base.close();self.done=True
