@@ -269,12 +269,13 @@ class FrozenCornerEnv(gym.Env):
         a=np.asarray(action)
         if a.shape!=(5,) or not np.all(np.isfinite(a)) or not np.all(a==np.floor(a)) or not self.action_space.contains(a.astype(np.int64)):
             raise ValueError('Expected five valid integer controls')
+        requested=a.astype(np.int64).tolist()
         reward=0.;terminated=truncated=False;info=None
         for _ in range(3):
             previous=self.state;water=self.base.ledger.high_water
             if previous['phase']=='grip' and not self.controller.active:self.drag_seen=False
             calls=self.controller.calls
-            effective=self.controller.command(previous,a.astype(np.int64).tolist())
+            effective=self.controller.command(previous,requested)
             if self.controller.calls>calls:
                 self.return_drag_qualified=self.drag_seen
                 if self.drag_seen:reward+=self._milestone('qualified_call')
@@ -315,12 +316,14 @@ class FrozenCornerEnv(gym.Env):
                 if self.objective=='race':
                     # Same scale as the per-second time cost; a reference-speed, nitro-free exit earns zero.
                     self.exit_value_reward=self.exit_value.reference_seconds-self.exit_continuation;reward+=self.exit_value_reward
-            info=self._info(base_info)
             if self.record:
+                info=self._info(base_info)
                 item=frame(self.state,info,effective);item.update(countersteer_hold=self.controller.hold_left,
                     countersteer_neutral=self.controller.neutral_left,segment_seconds=info['segment_seconds'])
                 self.frames.append(item)
             if terminated or truncated:break
+        # _info is pure; without recording only the final tick's info is observable.
+        if not self.record:info=self._info(base_info)
         self.done=terminated or truncated;self.last_info=info
         return self._observation(),float(reward),terminated,truncated,info
 

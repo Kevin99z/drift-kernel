@@ -223,13 +223,18 @@ class DriftEnv(gym.Env):
     def step(self, action):
         if self._closed or self._done:
             raise RuntimeError('Reset before stepping a closed or finished episode')
-        action = np.asarray(action)
-        if action.shape != (5,) or not np.all(np.isfinite(action)) or not np.all(action == np.floor(action)):
-            raise ValueError('Expected five integer actions')
-        action = action.astype(np.int64)
-        if not self.action_space.contains(action):
-            raise ValueError('Action outside MultiDiscrete space')
-        requested = action.tolist()
+        if (type(action) is list and len(action) == 5 and all(type(v) is int for v in action)
+                and 0 <= action[0] <= 2 and all(0 <= v <= 1 for v in action[1:])):
+            # Already valid Python ints (the corner wrapper's per-tick commands).
+            requested = action.copy()
+        else:
+            action = np.asarray(action)
+            if action.shape != (5,) or not np.all(np.isfinite(action)) or not np.all(action == np.floor(action)):
+                raise ValueError('Expected five integer actions')
+            action = action.astype(np.int64)
+            if not self.action_space.contains(action):
+                raise ValueError('Action outside MultiDiscrete space')
+            requested = action.tolist()
         effective = requested.copy()
         if self.stage == 'straight':
             effective[1:] = [0, 0, 0, 0]

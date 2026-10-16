@@ -7,6 +7,7 @@ This module contains geometry only. Progress and lap state belong to the env.
 """
 from __future__ import annotations
 
+import bisect
 from dataclasses import dataclass, field
 import math
 from functools import cached_property
@@ -34,6 +35,87 @@ def _inside(point: np.ndarray, polygon: np.ndarray) -> bool:
     intersections = a[:, 0] + ((point[1] - a[:, 1]) *
                               (b[:, 0] - a[:, 0]) / (b[:, 1] - a[:, 1]))
     return bool(np.count_nonzero(intersections > point[0]) % 2)
+
+
+def _coordinates(x, z) -> tuple[float, float]:
+    """The floats np.array((x, z), dtype=float) holds, without building the array for floats."""
+    if isinstance(x, float) and isinstance(z, float):
+        return float(x), float(z)
+    point = np.array((x, z), dtype=float)
+    return float(point[0]), float(point[1])
+
+
+# Powers of two keep floor(x / size) exact, so a point always lies inside its cell.
+_CELL_METRES = 2.0
+_BAND_METRES = 2.0
+
+
+class _SegmentIndex:
+    """Lazy grid of nearest-segment candidates for one closed polyline.
+
+    Every point of a cell (centre c, half-diagonal h) has a segment within min_i d(c, i) + h,
+    while segment j is never closer than d(c, j) - h, so segments with
+    d(c, j) > min_i d(c, i) + 2h cannot be nearest anywhere in the cell. Candidates are
+    evaluated with the unchanged per-segment arithmetic; the minimum is bit-identical.
+    """
+
+    def __init__(self, start: np.ndarray, edges: np.ndarray, squared: np.ndarray):
+        self._start, self._edges, self._squared = start, edges, squared
+        self._rows = tuple(zip(range(len(start)), start[:, 0].tolist(), start[:, 1].tolist(),
+                               edges[:, 0].tolist(), edges[:, 1].tolist(), squared.tolist()))
+        self._cells: dict[tuple[int, int], tuple] = {}
+        self._reach = 2 * math.sqrt(2) * (_CELL_METRES / 2 + 1e-3) + 1e-6
+
+    def candidates(self, x: float, z: float) -> tuple:
+        key = (math.floor(x / _CELL_METRES), math.floor(z / _CELL_METRES))
+        found = self._cells.get(key)
+        if found is None:
+            cx, cz = (key[0] + .5) * _CELL_METRES, (key[1] + .5) * _CELL_METRES
+            dx, dz = cx - self._start[:, 0], cz - self._start[:, 1]
+            t = np.clip((dx * self._edges[:, 0] + dz * self._edges[:, 1]) / self._squared, 0, 1)
+            d = np.hypot(dx - t * self._edges[:, 0], dz - t * self._edges[:, 1])
+            found = self._cells[key] = tuple(self._rows[i] for i in np.flatnonzero(d <= d.min() + self._reach))
+        return found
+
+    def min_squared(self, x: float, z: float) -> float:
+        """Smallest squared distance, as _edge_distances computes it (sqrt is monotone)."""
+        best = math.inf
+        for _, ax, az, ex, ez, den in self.candidates(x, z):
+            dx, dz = x - ax, z - az
+            t = (dx * ex + dz * ez) / den
+            if t < 0.:
+                t = 0.
+            elif t > 1.:
+                t = 1.
+            rx, rz = dx - t * ex, dz - t * ez
+            squared = rx * rx + rz * rz
+            if squared < best:
+                best = squared
+        return best
+
+
+class _RayIndex:
+    """Horizontal bands of polygon edges whose z-range can straddle a query; _inside's arithmetic."""
+
+    def __init__(self, polygon: np.ndarray):
+        following = np.roll(polygon, -1, axis=0)
+        self._low = np.minimum(polygon[:, 1], following[:, 1])
+        self._high = np.maximum(polygon[:, 1], following[:, 1])
+        self._rows = tuple(zip(polygon[:, 0].tolist(), polygon[:, 1].tolist(), following[:, 1].tolist(),
+                               (following[:, 0] - polygon[:, 0]).tolist(), (following[:, 1] - polygon[:, 1]).tolist()))
+        self._bands: dict[int, tuple] = {}
+
+    def inside(self, x: float, z: float) -> bool:
+        key = math.floor(z / _BAND_METRES)
+        band = self._bands.get(key)
+        if band is None:
+            low, high = key * _BAND_METRES - 1e-3, (key + 1) * _BAND_METRES + 1e-3
+            band = self._bands[key] = tuple(self._rows[i] for i in np.flatnonzero((self._low <= high) & (self._high >= low)))
+        count = 0
+        for ax, az, bz, ex, ez in band:
+            if (az > z) != (bz > z) and ax + (z - az) * ex / ez > x:
+                count += 1
+        return bool(count % 2)
 
 
 @dataclass(frozen=True)
@@ -252,11 +334,41 @@ class Course:
                 dict(offset=self._floor_count, count=len(self._triangles) - self._floor_count,
                      layer=14, normalSign=1)]
 
+    @cached_property
+    def _route(self) -> tuple[list[float], ...]:
+        """Navigation arrays as Python floats for scalar queries (same values)."""
+        return (self._s.tolist(), self._lengths.tolist(), self.centerline[:, 0].tolist(), self.centerline[:, 1].tolist(),
+                self._edges[:, 0].tolist(), self._edges[:, 1].tolist())
+
+    @cached_property
+    def _center_index(self) -> _SegmentIndex:
+        return _SegmentIndex(self.centerline, self._edges, self._lengths ** 2)
+
+    @cached_property
+    def _wall_indices(self) -> tuple[_SegmentIndex, _SegmentIndex]:
+        return tuple(_SegmentIndex(ring, edges, np.sum(edges * edges, axis=1))
+                     for ring in (self.inner, self.outer) for edges in (np.roll(ring, -1, axis=0) - ring,))
+
+    @cached_property
+    def _ray_indices(self) -> tuple[_RayIndex, _RayIndex]:
+        return _RayIndex(self.outer), _RayIndex(self.inner)
+
+    @cached_property
+    def _gates(self) -> dict[int, tuple]:
+        return {}
+
     def sample(self, s: float) -> CoursePoint:
         """Sample the polyline by wrapped arclength; segment indices are hints."""
         if not math.isfinite(s):
             raise ValueError('arclength must be finite')
         distance = s % self.length
+        starts, lengths, xs, zs, exs, ezs = self._route
+        index = bisect.bisect_right(starts, distance) - 1
+        if index < len(lengths):
+            fraction = (distance - starts[index]) / lengths[index]
+            return CoursePoint(float(xs[index] + fraction * exs[index]), float(zs[index] + fraction * ezs[index]),
+                               math.atan2(exs[index], ezs[index]), index)
+        # A tiny negative s can round to s % length == length; keep the original failure.
         index = int(np.searchsorted(self._s, distance, side='right') - 1)
         fraction = (distance - self._s[index]) / self._lengths[index]
         point = self.centerline[index] + fraction * self._edges[index]
@@ -266,9 +378,41 @@ class Course:
 
     def project(self, x: float, z: float, hint: int | None = None) -> Projection:
         """Nearest polyline point, with positive lateral distance to the right."""
-        point = np.array((x, z), dtype=float)
-        if not np.isfinite(point).all():
+        x, z = _coordinates(x, z)
+        if not (math.isfinite(x) and math.isfinite(z)):
             raise ValueError('position must be finite')
+        count = len(self.centerline)
+        if hint is not None and count < 49:
+            return self._project_scan(np.array((x, z)), hint)
+        # Window order and first-minimum ties follow the full scan below. A candidate outside the
+        # window means the grid minimum may not be the window minimum, so that case rescans.
+        start = 0 if hint is None else int(hint) - 24
+        best = nearest = None
+        lowest = math.inf
+        for index, cx, cz, ex, ez, den in self._center_index.candidates(x, z):
+            dx, dz = x - cx, z - cz
+            t = (dx * ex + dz * ez) / den
+            if t < 0.:
+                t = 0.
+            elif t > 1.:
+                t = 1.
+            rx, rz = dx - t * ex, dz - t * ez
+            squared = rx * rx + rz * rz
+            lowest = min(lowest, squared)
+            order = (index - start) % count
+            if order <= 48 or hint is None:
+                if best is None or squared < best[0] or (squared == best[0] and order < best[1]):
+                    best = (squared, order)
+                    nearest = (index, t, rx, rz)
+        if best is None or best[0] != lowest:
+            return self._project_scan(np.array((x, z)), hint)
+        index, t, rx, rz = nearest
+        starts, lengths, _, _, exs, ezs = self._route
+        tx, tz = exs[index] / lengths[index], ezs[index] / lengths[index]
+        return Projection((starts[index] + t * lengths[index]) % self.length, rx * tz - rz * tx,
+                          math.sqrt(best[0]), index, math.atan2(tx, tz))
+
+    def _project_scan(self, point: np.ndarray, hint: int | None) -> Projection:
         if hint is None:
             indices = np.arange(len(self.centerline))
         else:
@@ -288,11 +432,17 @@ class Course:
 
     def distance_to_edges(self, x: float, z: float) -> tuple[float, float]:
         """Unsigned distances to actual inner and outer wall base segments."""
-        point = np.array((x, z), dtype=float)
-        if not np.isfinite(point).all():
+        x, z = _coordinates(x, z)
+        if not (math.isfinite(x) and math.isfinite(z)):
             raise ValueError('position must be finite')
-        return (float(_edge_distances(point, self.inner).min()),
-                float(_edge_distances(point, self.outer).min()))
+        # The environment queries the same position for termination, collisions and observations.
+        last = self.__dict__.get('_last_edge_query')
+        if last is not None and last[0] == x and last[1] == z:
+            return last[2]
+        inner, outer = self._wall_indices
+        distances = (math.sqrt(inner.min_squared(x, z)), math.sqrt(outer.min_squared(x, z)))
+        self.__dict__['_last_edge_query'] = (x, z, distances)
+        return distances
 
     def contains(self, x: float, z: float, margin: float = 0) -> bool:
         """Strict polygon lane membership with optional wall clearance in metres.
@@ -302,13 +452,15 @@ class Course:
         """
         if not math.isfinite(margin) or margin < 0:
             raise ValueError('margin must be finite and nonnegative')
-        point = np.array((x, z), dtype=float)
-        if not np.isfinite(point).all():
+        x, z = _coordinates(x, z)
+        if not (math.isfinite(x) and math.isfinite(z)):
             return False
-        if not _inside(point, self.outer) or _inside(point, self.inner):
-            return False
+        # Same conjunction as the polygon tests followed by the clearance test, cheapest first.
         inner, outer = self.distance_to_edges(x, z)
-        return min(inner, outer) > max(margin, 1e-9)
+        if not min(inner, outer) > max(margin, 1e-9):
+            return False
+        outside, hole = self._ray_indices
+        return outside.inside(x, z) and not hole.inside(x, z)
 
     def crosses_gate(self, old: tuple[float, float], new: tuple[float, float],
                      gate_index: int) -> bool:
@@ -319,9 +471,22 @@ class Course:
         """
         if not 0 <= gate_index < len(self.gate_s):
             raise IndexError('gate index outside course')
-        point = self.sample(float(self.gate_s[gate_index]))
-        center = np.array((point.x, point.z))
-        tangent = np.array((math.sin(point.heading), math.cos(point.heading)))
+        gate = self._gates.get(gate_index)
+        if gate is None:
+            point = self.sample(float(self.gate_s[gate_index]))
+            tangent = np.array((math.sin(point.heading), math.cos(point.heading)))
+            gate = self._gates[gate_index] = (np.array((point.x, point.z)), tangent, np.array((tangent[1], -tangent[0])),
+                                              point.x, point.z, math.sin(point.heading), math.cos(point.heading))
+        center, tangent, right, cx, cz, tx, tz = gate
+        if type(old) is tuple and type(new) is tuple and len(old) == len(new) == 2 and all(isinstance(v, float) for v in (*old, *new)):
+            if not all(math.isfinite(v) for v in (*old, *new)):
+                return False
+            # Any two-term dot product (BLAS summation order or FMA) is within 4.5e-16 * sum|u_i v_i| of
+            # the scalar one, and |tangent| <= 1, so this margin settles the early exit exactly as below.
+            u0, u1, v0, v1 = old[0] - cx, old[1] - cz, new[0] - cx, new[1] - cz
+            if (u0 * tx + u1 * tz >= -1e-9 + 1e-9 * (abs(u0) + abs(u1)) + 1e-300
+                    or v0 * tx + v1 * tz < -1e-9 * (abs(v0) + abs(v1)) - 1e-300):
+                return False
         a, b = np.asarray(old, dtype=float), np.asarray(new, dtype=float)
         if not np.isfinite(a).all() or not np.isfinite(b).all():
             return False
@@ -331,6 +496,5 @@ class Course:
         hit = a + (b - a) * (-before / (after - before))
         # Polygon membership clips the gate to the real mitered/rounded lane.
         # The finite width check excludes the opposite side of the same ring.
-        right = np.array((tangent[1], -tangent[0]))
         return (abs(float(np.dot(hit - center, right))) <= self.half_width * math.sqrt(2) + 1e-8
                 and self.contains(float(hit[0]), float(hit[1])))
