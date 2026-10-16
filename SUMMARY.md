@@ -4,11 +4,14 @@ DriftKernel is a standalone C++17 static-world, three-dimensional arcade vehicle
 
 ## Project map
 
-- `include/driftkernel/kernel.hpp`: public state, input, parameters, curve, collider and world interfaces.
-- `src/kernel.cpp`: curve interpolation, force evaluation, integration and step ordering; analytic lab terrain adapter.
-- `src/dynamics.cpp`: drift transitions, countersteer return, wheel forces and yaw integration.
-- `src/boost.cpp`: nitrogen gathering/inventory, small-boost opportunities and launch boosts.
-- `src/contact.cpp`: 3D quaternion pose, finite triangle rays, ground support, wall response and continuous collision.
+- `include/driftkernel/kernel.hpp`: public double state, input, parameters, curve, collider and world interfaces.
+- `include/driftkernel/core/`: the kernel as single-source Real-templated `DK_HD` code (host double judge, host float, CUDA float): curves/drift/wheel forces (`dynamics.hpp`), nitrogen and boosts (`boost.hpp`), pose, rays, ground/wall contact and continuous collision over a flat cell index (`contact.hpp`), forces and step ordering (`step.hpp`).
+- `src/*.cpp`: host adapters: profile resolution into flat tables, configuration/state validation, world flattening and the public double API.
+- `include/driftkernel/env/`: batched right-angle corner environment (Python-exact double semantics, course geometry, rewards, countersteer controller timers) and its CPU container.
+- `cuda/`: CUDA kernels and host class of the batched environment; `clang_syntax_stub.h` for local device syntax checks.
+- `bindings/python/batch_module.cpp`, `batch_cuda_module.cpp`: numpy (CPU double/float) and `__cuda_array_interface__` (GPU) batch extensions.
+- `python/drift_kernel/batch_env.py`: batch wrappers with frozen-skill inference between 60Hz ticks; `native_identity.py`: audited source-fingerprint equivalences.
+- `scripts/parity/`, `scripts/gpu/`: bit-exact capture/compare, batch-vs-Python parity, backend divergence, benchmarks and the RTX 4090 runner.
 - `bindings/node/addon.cpp`: validated Node-API trace wrapper with owned snapshots.
 - `scripts/build-node.mjs`: local native addon build with Node header/compiler discovery.
 - `bindings/python/module.cpp`: persistent pybind11 simulations with owned world/state and GIL-safe stepping.
