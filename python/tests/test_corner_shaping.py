@@ -63,7 +63,7 @@ class ShapingPhaseOutTests(unittest.TestCase):
         from drift_kernel.corner_env import FrozenCornerEnv
         from drift_kernel.train_corner import checkpoint_metadata,load_corner_policy
         config,skill=fixture();env=FrozenCornerEnv(config,skill,objective='race',shaping_weight=.5);self.addCleanup(env.close)
-        model=PPO('MlpPolicy',env,n_steps=8,batch_size=8,seed=42)
+        model=PPO('MlpPolicy',env,device='cpu',n_steps=8,batch_size=8,seed=42)
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'actor.zip';model.save(path)
             metadata=checkpoint_metadata(config,skill,env.observation_names,42,objective='race',shaping_weight=.5)
@@ -78,7 +78,7 @@ class ShapingPhaseOutTests(unittest.TestCase):
         from drift_kernel.corner_env import FrozenCornerEnv
         from drift_kernel.train_corner import critic_refit
         config,skill=fixture();env=FrozenCornerEnv(config,skill,objective='race');self.addCleanup(env.close)
-        model=PPO('MlpPolicy',env,n_steps=8,batch_size=8,seed=3,policy_kwargs={'net_arch':{'pi':[16],'vf':[16]}})
+        model=PPO('MlpPolicy',env,device='cpu',n_steps=8,batch_size=8,seed=3,policy_kwargs={'net_arch':{'pi':[16],'vf':[16]}})
         policy=model.policy
         critic={id(p) for p in (*policy.mlp_extractor.value_net.parameters(),*policy.value_net.parameters())}
         before={name:p.detach().clone() for name,p in policy.named_parameters()}
@@ -197,7 +197,7 @@ class HumanWarmstartTests(unittest.TestCase):
         from drift_kernel.train_corner import human_warmstart
         path,_,_=self.record()
         env=FrozenCornerEnv(self.config,self.skill,objective='race',track=self.track);self.addCleanup(env.close)
-        model=PPO('MlpPolicy',env,n_steps=8,batch_size=8,seed=1)
+        model=PPO('MlpPolicy',env,device='cpu',n_steps=8,batch_size=8,seed=1)
         before=[p.detach().clone() for p in model.policy.parameters()]
         result=human_warmstart(model,self.config,self.skill,self.track,path,0,11,1,'gather',False,.995,'race',0.)
         self.assertEqual((result['dagger_rounds'],result['entries'],result['episodes'],result['seeds']),(0,'train',1,[11,11]))

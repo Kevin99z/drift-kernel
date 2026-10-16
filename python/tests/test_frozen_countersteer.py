@@ -31,6 +31,6 @@ class FrozenCountersteerTests(unittest.TestCase):
         config=synthetic_config();config['parameters']['boostDuration']=3.
         env=CountersteerEnv(config);self.addCleanup(env.close)
         with tempfile.TemporaryDirectory() as folder:
-            path=Path(folder)/'skill';export_actor(PPO('MlpPolicy',env,n_steps=8,batch_size=8),config,path,{})
+            path=Path(folder)/'skill';export_actor(PPO('MlpPolicy',env,device='cpu',n_steps=8,batch_size=8),config,path,{})
             config['parameters']['driveForce']+=1
             with self.assertRaisesRegex(ValueError,'configuration'):FrozenCountersteer.load(path,config)

@@ -61,7 +61,7 @@ class CornerTransitionTests(unittest.TestCase):
         from drift_kernel.corner_teacher import TeacherParams
         from drift_kernel.train_corner import teacher_warmstart
         config,skill=fixture();env=FrozenCornerEnv(config,skill);self.addCleanup(env.close)
-        model=PPO('MlpPolicy',env,n_steps=8,batch_size=8,seed=1)
+        model=PPO('MlpPolicy',env,device='cpu',n_steps=8,batch_size=8,seed=1)
         before=[p.detach().clone() for p in model.policy.parameters()]
         result=teacher_warmstart(model,config,skill,TeacherParams(),range(300,302),1,'gather',False,.995)
         self.assertEqual(result['controller'],'scripted reference driver (not PPO)')

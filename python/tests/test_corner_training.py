@@ -33,7 +33,7 @@ class CornerTrainingTests(unittest.TestCase):
         from drift_kernel.corner_env import FrozenCornerEnv
         from drift_kernel.train_corner import checkpoint_metadata,load_corner_policy
         config,skill=fixture();env=FrozenCornerEnv(config,skill);self.addCleanup(env.close)
-        model=PPO('MlpPolicy',env,n_steps=8,batch_size=8,seed=42)
+        model=PPO('MlpPolicy',env,device='cpu',n_steps=8,batch_size=8,seed=42)
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'actor.zip';model.save(path)
             path.with_suffix('.json').write_text(json.dumps(checkpoint_metadata(config,skill,env.observation_names,42)))
