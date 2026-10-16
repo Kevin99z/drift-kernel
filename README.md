@@ -30,12 +30,11 @@ Set `CXX` or `NODE_INCLUDE_DIR` when automatic detection does not match your too
 
 `simulate` is a trace/debug API, not the final vectorized RL API. Native C++ callers can retain an immutable World and call `step` without rebuilding it. Keep each environment's State separate. Build artifacts are ignored and platform-specific.
 
-The separate Drift Lab project runs the source-data differential checks:
+Source-data differential checks against the separate Drift Lab TypeScript physics live in `scripts/drift-lab/`. They read Drift Lab's sources and private profiles at runtime from a sibling `../drift-lab` checkout with installed `node_modules` (`DRIFT_LAB_ROOT` overrides the path):
 
 ```sh
-cd /path/to/drift-lab
-DRIFT_KERNEL_ROOT=/path/to/drift-kernel npm run test:kernel
-DRIFT_KERNEL_ROOT=/path/to/drift-kernel npm run compare:kernel
+node scripts/drift-lab/run.mjs validate   # differential and adapter tests
+node scripts/drift-lab/run.mjs compare    # writes docs/evidence/drift-lab-parity.json
 ```
 
 See [architecture](SUMMARY.md), [design](docs/design.md), [implementation plan](docs/implementation-plan.md) and [validation](docs/validation.md).

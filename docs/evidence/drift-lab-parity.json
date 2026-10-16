@@ -1,0 +1,301 @@
+{
+  "schema": 1,
+  "nativeRevision": "c365ef11e44926990506c0ce8c3db77fe2834b11",
+  "referenceRevision": "4edecd401b087b6ab678cb9ecf58bf8fc84b24d4",
+  "nativeSourceSha256": "2e09722464923368f10a3ad3d169fa3960c767b9c5ba43fbc584ad74be588792",
+  "description": "TS reference versus C++ static 3D kernel. Native timing includes configuration parsing, world construction and full Node trace serialization; not a training throughput benchmark. Numeric tolerance: 1e-7 absolute + 1e-8 relative; yaw/slip angles compared modulo 2π. No original game process was measured.",
+  "createdAt": "2026-10-16T06:47:07.859Z",
+  "node": "v24.20.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "results": [
+    {
+      "name": "straight terminal speed",
+      "steps": 1800,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 1.1368683772161603e-13,
+      "maxVelocityErrorMetresPerSecond": 7.105427357601002e-15,
+      "firstMismatch": null,
+      "tsTraceMs": 24.22029099999999,
+      "nativeTraceMs": 43.39937499999999,
+      "events": {
+        "landings": 0,
+        "smallBoostUsed": 0,
+        "nitroUsed": 0
+      }
+    },
+    {
+      "name": "steering and reverse",
+      "steps": 1440,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 2.5579538487363607e-13,
+      "maxVelocityErrorMetresPerSecond": 2.1390168887322673e-14,
+      "firstMismatch": null,
+      "tsTraceMs": 21.577915999999988,
+      "nativeTraceMs": 31.22437500000001,
+      "events": {
+        "landings": 0,
+        "smallBoostUsed": 0,
+        "nitroUsed": 0
+      }
+    },
+    {
+      "name": "drift release, countersteer and manual boost",
+      "steps": 602,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 1.6587787186393755e-13,
+      "maxVelocityErrorMetresPerSecond": 1.4095548224217003e-13,
+      "firstMismatch": null,
+      "tsTraceMs": 9.584709000000032,
+      "nativeTraceMs": 13.189082999999982,
+      "events": {
+        "landings": 0,
+        "smallBoostUsed": 0,
+        "nitroUsed": 0
+      }
+    },
+    {
+      "name": "nitro chaining and brake interruption",
+      "steps": 1320,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 1.4210854715202004e-14,
+      "maxVelocityErrorMetresPerSecond": 7.105427357601002e-15,
+      "firstMismatch": null,
+      "tsTraceMs": 17.781292000000008,
+      "nativeTraceMs": 28.73199999999997,
+      "events": {
+        "landings": 0,
+        "smallBoostUsed": 0,
+        "nitroUsed": 2
+      }
+    },
+    {
+      "name": "airborne gravity, pitch and landing",
+      "steps": 240,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 2.842170943040401e-14,
+      "maxVelocityErrorMetresPerSecond": 1.9131948672901816e-14,
+      "firstMismatch": null,
+      "tsTraceMs": 4.808707999999967,
+      "nativeTraceMs": 6.916750000000036,
+      "events": {
+        "landings": 1,
+        "smallBoostUsed": 0,
+        "nitroUsed": 0
+      }
+    },
+    {
+      "name": "three-dimensional ramp takeoff",
+      "steps": 150,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 2.842170943040401e-14,
+      "maxVelocityErrorMetresPerSecond": 7.105427357601002e-15,
+      "firstMismatch": null,
+      "tsTraceMs": 2.881083999999987,
+      "nativeTraceMs": 3.671541999999988,
+      "events": {
+        "landings": 1,
+        "smallBoostUsed": 0,
+        "nitroUsed": 0
+      }
+    },
+    {
+      "name": "original four-ray support and ground gravity",
+      "steps": 240,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 1.7763568394002505e-15,
+      "maxVelocityErrorMetresPerSecond": 1.831026719408895e-15,
+      "firstMismatch": null,
+      "tsTraceMs": 14.743583999999998,
+      "nativeTraceMs": 7.411916000000019,
+      "events": {
+        "landings": 0,
+        "smallBoostUsed": 0,
+        "nitroUsed": 0
+      }
+    },
+    {
+      "name": "inclined road, crest separation and landing",
+      "steps": 240,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 1.0695084443661335e-14,
+      "maxVelocityErrorMetresPerSecond": 3.552713678800501e-15,
+      "firstMismatch": null,
+      "tsTraceMs": 10.633582999999987,
+      "nativeTraceMs": 6.797083999999984,
+      "events": {
+        "landings": 1,
+        "smallBoostUsed": 0,
+        "nitroUsed": 0
+      }
+    },
+    {
+      "name": "tilted airborne body and partial wheel support",
+      "steps": 90,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 2.220446049250313e-16,
+      "maxVelocityErrorMetresPerSecond": 7.119291619286993e-15,
+      "firstMismatch": null,
+      "tsTraceMs": 4.112958999999989,
+      "nativeTraceMs": 2.579708000000039,
+      "events": {
+        "landings": 1,
+        "smallBoostUsed": 0,
+        "nitroUsed": 0
+      }
+    },
+    {
+      "name": "eight-ray collision and elastic wall response",
+      "steps": 90,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 3.552713678800501e-15,
+      "maxVelocityErrorMetresPerSecond": 9.930136612989092e-16,
+      "firstMismatch": null,
+      "tsTraceMs": 4.927291999999966,
+      "nativeTraceMs": 2.7534590000000208,
+      "events": {
+        "landings": 0,
+        "smallBoostUsed": 0,
+        "nitroUsed": 0
+      }
+    },
+    {
+      "name": "original canal collision mesh at spawn",
+      "steps": 180,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 2.4958382027762127e-9,
+      "maxVelocityErrorMetresPerSecond": 1.4610535004092995e-13,
+      "firstMismatch": null,
+      "tsTraceMs": 23.846957999999972,
+      "nativeTraceMs": 10.12058300000001,
+      "events": {
+        "landings": 0,
+        "smallBoostUsed": 0,
+        "nitroUsed": 0
+      }
+    },
+    {
+      "name": "two delayed manual boosts",
+      "steps": 1066,
+      "dt": 0.008333333333333333,
+      "passed": true,
+      "maxPositionErrorMetres": 1.1368683772161603e-13,
+      "maxVelocityErrorMetresPerSecond": 2.58641459868177e-14,
+      "firstMismatch": null,
+      "tsTraceMs": 13.906250000000057,
+      "nativeTraceMs": 23.442083000000025,
+      "events": {
+        "landings": 0,
+        "smallBoostUsed": 2,
+        "nitroUsed": 0
+      }
+    },
+    {
+      "name": "automatic first and manual second boost",
+      "steps": 946,
+      "dt": 0.008333333333333333,
+      "passed": true,
+      "maxPositionErrorMetres": 3.1776437161565096e-14,
+      "maxVelocityErrorMetresPerSecond": 2.58641459868177e-14,
+      "firstMismatch": null,
+      "tsTraceMs": 13.553875000000062,
+      "nativeTraceMs": 20.81570899999997,
+      "events": {
+        "landings": 0,
+        "smallBoostUsed": 2,
+        "nitroUsed": 0
+      }
+    },
+    {
+      "name": "seeded input 1",
+      "steps": 840,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 3.9144310488515666e-13,
+      "maxVelocityErrorMetresPerSecond": 7.682743330406083e-14,
+      "firstMismatch": null,
+      "tsTraceMs": 13.764125000000035,
+      "nativeTraceMs": 18.760999999999967,
+      "events": {
+        "landings": 0,
+        "smallBoostUsed": 3,
+        "nitroUsed": 3
+      }
+    },
+    {
+      "name": "seeded input 42",
+      "steps": 840,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 4.856703836433968e-13,
+      "maxVelocityErrorMetresPerSecond": 7.685694801574505e-14,
+      "firstMismatch": null,
+      "tsTraceMs": 9.683999999999969,
+      "nativeTraceMs": 18.665000000000077,
+      "events": {
+        "landings": 0,
+        "smallBoostUsed": 0,
+        "nitroUsed": 2
+      }
+    },
+    {
+      "name": "seeded input 617",
+      "steps": 840,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 1.9065862296939058e-13,
+      "maxVelocityErrorMetresPerSecond": 7.685694801574505e-14,
+      "firstMismatch": null,
+      "tsTraceMs": 12.528458999999998,
+      "nativeTraceMs": 20.98466600000006,
+      "events": {
+        "landings": 0,
+        "smallBoostUsed": 4,
+        "nitroUsed": 3
+      }
+    },
+    {
+      "name": "seeded input 98765",
+      "steps": 840,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 8.581109038868469e-13,
+      "maxVelocityErrorMetresPerSecond": 4.586952632029388e-13,
+      "firstMismatch": null,
+      "tsTraceMs": 11.694540999999958,
+      "nativeTraceMs": 19.818791000000033,
+      "events": {
+        "landings": 0,
+        "smallBoostUsed": 4,
+        "nitroUsed": 3
+      }
+    },
+    {
+      "name": "Orbit start boost and drift",
+      "steps": 602,
+      "dt": 0.016666666666666666,
+      "passed": true,
+      "maxPositionErrorMetres": 5.859285502108464e-14,
+      "maxVelocityErrorMetresPerSecond": 3.776586443654626e-14,
+      "firstMismatch": null,
+      "tsTraceMs": 14.314459000000056,
+      "nativeTraceMs": 14.413457999999991,
+      "events": {
+        "landings": 0,
+        "smallBoostUsed": 1,
+        "nitroUsed": 0
+      }
+    }
+  ]
+}

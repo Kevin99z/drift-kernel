@@ -19,11 +19,10 @@ Use a Python 3.10+ interpreter for the first command. This development checkout 
 
 Editable installation is currently the supported Python packaging workflow; binary wheels are not published. Source-checkout fingerprints are required when saving/loading training checkpoints. On the development Mac the build script selects installed Command Line Tools Clang 16; `CXX` overrides it.
 
-Public examples/tests use an independently authored synthetic vehicle. Private game profiles are optional runtime inputs and remain outside Git. The integration exporter in the separate Drift Lab project writes composed Orbit data once:
+Public examples/tests use an independently authored synthetic vehicle. Private game profiles are optional runtime inputs and remain outside Git. The exporter reads the separate Drift Lab checkout (sibling `../drift-lab`, or `DRIFT_LAB_ROOT`) and writes composed Orbit data once:
 
 ```sh
-cd /path/to/drift-lab
-node scripts/export-kernel-training-config.mjs /path/to/drift-kernel/.local/orbit-training.json --interop
+node scripts/drift-lab/run.mjs export .local/orbit-training.json --interop
 ```
 
 `--interop` also writes ignored reference traces for Python/TS parity tests. `DRIFT_INTEROP_PATH` overrides the test fixture path; an explicit invalid path fails, while an absent default private file skips those checks. Do not commit these private exports to the standalone repository.
