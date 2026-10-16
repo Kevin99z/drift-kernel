@@ -75,8 +75,8 @@ class CornerRaceObjectiveTests(unittest.TestCase):
         from drift_kernel.train_corner import TASKS,checkpoint_metadata
         config,skill=fixture()
         strict=checkpoint_metadata(config,skill,['x'],1);race=checkpoint_metadata(config,skill,['x'],1,objective='race')
-        self.assertEqual((strict['task'],strict['require_countersteer_exit']),(TASKS['countersteer_exit'],True))
-        self.assertEqual((race['task'],race['require_countersteer_exit'],race['objective']),(TASKS['race'],False,'race'))
+        self.assertEqual((strict['task'],strict['require_countersteer_exit']),(TASKS['countersteer_exit']+'/shaping=1.0',True))
+        self.assertEqual((race['task'],race['require_countersteer_exit'],race['objective']),(TASKS['race']+'/shaping=1.0',False,'race'))
 
 
 if __name__=='__main__':unittest.main()

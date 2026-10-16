@@ -22,11 +22,12 @@ from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import DummyVecEnv
 
 from .config import load_config
-from .corner_env import OBJECTIVES, TRANSITION_STAGES, FrozenCornerEnv, race_aggregate
+from .corner_env import OBJECTIVES, SHAPING_REWARD_KEYS, TRANSITION_STAGES, FrozenCornerEnv, race_aggregate, validate_shaping_weight
 from .corner_teacher import CornerTeacher, TeacherParams, run_episode
 from .countersteer import slip_angle
 from .env import ACTION_SCHEMA, configuration_hash
 from .frozen_countersteer import FrozenCountersteer
+from . import human_demo
 from .replay import save_replay
 from .study import aggregate_trials, choose_action
 from .train import implementation_hash
@@ -36,29 +37,43 @@ from .track import CornerTrack
 
 def corner_hash():
     h=hashlib.sha256(implementation_hash().encode())
-    for name in ('corner_env.py','frozen_countersteer.py','train_corner.py','corner_teacher.py','corner_value.py','track.py','countersteer_v2.py'):
+    for name in ('corner_env.py','frozen_countersteer.py','train_corner.py','corner_teacher.py','corner_value.py','track.py','countersteer_v2.py',
+                 'corner_metrics.py','human_demo.py'):
         h.update(Path(__file__).with_name(name).read_bytes())
     return h.hexdigest()
 
 
-TASKS={'countersteer_exit':'right_angle_frozen_countersteer_v1','race':'right_angle_race_exit_value_v1'}
+# v2: the reward is time + terminal pricing + shaping_weight x shaping; the weight is part of the task name.
+TASKS={'countersteer_exit':'right_angle_frozen_countersteer_v2','race':'right_angle_race_exit_value_v2'}
 SELECTION={'countersteer_exit':('mean_capped_seconds','Mean start-to-fixed-finish seconds; failures cost20s.'),
            'race':('mean_equivalent_seconds','Mean corner seconds plus a real-kernel 600m exit continuation; '
                    'failures cost 20s plus the reference continuation.')}
+# Validation entries alternate (by bundle order) between checkpoint selection and the reported result.
+ENTRY_SUBSETS=('validation','select','report','train')
 
 
-def task_name(objective,track=None):
-    return TASKS[objective]+(f'@{track.name}' if track is not None else '')
+def task_name(objective,track=None,shaping_weight=1.):
+    return f'{TASKS[objective]}/shaping={validate_shaping_weight(shaping_weight)!r}'+(f'@{track.name}' if track is not None else '')
 
 
 def track_identity(track):
     return {'name':track.name,'digest':track.digest} if track is not None else None
 
 
-def reset_options(track,index):
-    """Evaluation resets: authored corners alternate; corner tracks cycle through validation entries."""
+def entry_subset(track,subset):
+    if subset not in ENTRY_SUBSETS:raise ValueError('Unknown entry subset')
+    if subset=='train':return track.indices('train')
+    validation=track.indices('validation')
+    if subset=='validation':return validation
+    chosen=validation[0 if subset=='select' else 1::2]
+    if not chosen:raise ValueError('Too few validation entries to split selection from reporting')
+    return chosen
+
+
+def reset_options(track,index,subset='validation'):
+    """Evaluation resets: authored corners alternate; corner tracks cycle through the subset's entries."""
     if track is None:return {'randomize':True,'corner_index':index%2}
-    entries=track.indices('validation') or track.indices('train')
+    entries=entry_subset(track,subset) if track.indices('validation') else track.indices('train')
     return {'randomize':True,'entry_index':entries[index%len(entries)]}
 
 
@@ -84,15 +99,16 @@ def transition_audit(rows,calls):
     return audit
 
 
-def evaluate(model,config,skill,seeds,temperature=None,record=False,reward_preset='gather',objective='countersteer_exit',track=None):
+def evaluate(model,config,skill,seeds,temperature=None,record=False,reward_preset='gather',objective='countersteer_exit',track=None,
+             shaping_weight=1.,subset='validation'):
     env=FrozenCornerEnv(config,skill,require_exit=True,record=record,diagnostics=True,reward_preset=reward_preset,
-                        objective=objective,track=track);rows=[];frames=[];starts=[];calls=[]
+                        objective=objective,track=track,shaping_weight=shaping_weight);rows=[];frames=[];starts=[];calls=[]
     try:
         # Validation must not change the training actor's random stream.
         with torch.random.fork_rng(devices=[]):
             for i,seed in enumerate(seeds):
                 torch.manual_seed(int(seed)+987654)
-                obs,_=env.reset(seed=int(seed),options=reset_options(track,i))
+                obs,_=env.reset(seed=int(seed),options=reset_options(track,i,subset))
                 done=False
                 while not done:
                     action=choose_action(model,obs,True,temperature)
@@ -102,19 +118,22 @@ def evaluate(model,config,skill,seeds,temperature=None,record=False,reward_prese
                 starts.extend({'seed':int(seed),**entry} for entry in env.controller.starts)
                 if i==0:frames=env.frames.copy()
         return {'aggregate':{**aggregate_trials(rows,20.),**race_aggregate(rows)},'objective':objective,
+                'entries':subset if track is not None else None,
                 'transition_audit':transition_audit(rows,calls),'trials':rows,
                 'temperature':temperature,'reachable_starts':starts},frames,env.course
     finally:env.close()
 
 
 def checkpoint_metadata(config,skill,observations,seed,temperature=None,reward_preset='gather',milestones=False,
-                        objective='countersteer_exit',track=None):
-    return {'schema':1,'task':task_name(objective,track),'objective':objective,'track':track_identity(track),'config_hash':configuration_hash({**config,'dt':1/60}),
+                        objective='countersteer_exit',track=None,shaping_weight=1.,selection_entries=None):
+    return {'schema':2,'task':task_name(objective,track,shaping_weight),'objective':objective,'track':track_identity(track),
+            'config_hash':configuration_hash({**config,'dt':1/60}),
             'implementation_hash':corner_hash(),'skill_fingerprint':skill.fingerprint,
             'observation_names':list(observations),'action_schema':list(ACTION_SCHEMA),
             'physics_hz':60,'decision_hz':20,'require_countersteer_exit':objective=='countersteer_exit','seed':seed,
             'selected_temperature':temperature,'reward_preset':reward_preset,'milestones':bool(milestones),
-            'selection_objective':SELECTION[objective][1]}
+            'shaping_weight':validate_shaping_weight(shaping_weight),'shaping_terms':list(SHAPING_REWARD_KEYS)+['milestones'],
+            'selection_objective':SELECTION[objective][1],'selection_entries':selection_entries}
 
 
 def _collect(env,teacher,seeds,model,beta,rng,gamma,data):
@@ -156,15 +175,39 @@ def _fit(policy,data,epochs,generator):
     return history,float((predicted==y).all(dim=1).float().mean())
 
 
+def human_warmstart(model,config,skill,track,replay,perturbations,seed,epochs,reward_preset,milestones,gamma,
+                    objective='race',shaping_weight=1.):
+    """Behaviour-clone the actor on the user's recorded inputs (training entries only) and fit the critic on
+    the returns those rollouts earned under this run's reward. No DAgger: there is no expert for unvisited states."""
+    if track is None or perturbations<0:raise ValueError('Human warm start needs a corner track and non-negative perturbations')
+    ticks,digest=human_demo.load_replay(replay)
+    env=FrozenCornerEnv(config,skill,require_exit=True,reward_preset=reward_preset,milestones=milestones,objective=objective,
+                        track=track,shaping_weight=shaping_weight)
+    data={'x':[],'y':[],'returns':[]}
+    try:episodes=human_demo.collect(env,track,ticks,perturbations,seed,gamma,data)
+    finally:env.close()
+    if not data['x']:raise ValueError('No successful human rollout to imitate')
+    history,agreement=_fit(model.policy,data,epochs,torch.Generator().manual_seed(int(seed)))
+    success=[e for e in episodes if e['is_success']]
+    mean=lambda key,items:statistics.mean(e[key] for e in items) if items else None
+    return {'controller':'user replay inputs, 20Hz sample-and-hold through FrozenCornerEnv (not PPO)',
+            'replay_sha256':digest,'entries':'train','dagger_rounds':0,'perturbations_per_entry':perturbations,
+            'seeds':[seed,seed+len(episodes)-1],'episodes':len(episodes),'successes':len(success),
+            'mean_equivalent_seconds':mean('equivalent_seconds',episodes),
+            'fixed_start_mean_equivalent_seconds':mean('equivalent_seconds',[e for e in episodes if not e['perturbed']]),
+            'mean_success_collisions':mean('collisions',success),'decisions':len(data['x']),'epochs':epochs,
+            'greedy_action_agreement':agreement,'loss_history':history,'rollouts':episodes}
+
+
 def teacher_warmstart(model,config,skill,params,seeds,epochs,reward_preset,milestones,gamma,dagger_rounds=0,
-                      objective='countersteer_exit',track=None):
+                      objective='countersteer_exit',track=None,shaping_weight=1.):
     """Behaviour-clone the actor and fit the critic on scripted-driver returns before PPO.
 
     Optional DAgger rounds roll out on fresh consecutive seeds after the demonstrations;
     the teacher share halves each round.
     """
     env=FrozenCornerEnv(config,skill,require_exit=True,reward_preset=reward_preset,milestones=milestones,objective=objective,
-                        track=track)
+                        track=track,shaping_weight=shaping_weight)
     teacher=CornerTeacher(params);data={'x':[],'y':[],'returns':[]};rounds=[]
     rng=np.random.default_rng(int(seeds[0]));generator=torch.Generator().manual_seed(int(seeds[0]))
     count=len(seeds);first=int(seeds[0])
@@ -189,10 +232,12 @@ def load_corner_policy(path,config,skill,track=None):
     path=Path(path);metadata=json.loads(path.with_suffix('.json').read_text())
     objective=metadata.get('objective','countersteer_exit')
     if objective not in OBJECTIVES:raise ValueError('Unknown corner checkpoint objective')
+    if 'shaping_weight' not in metadata:raise ValueError('Corner checkpoint predates the shaping-weight reward identity')
+    weight=validate_shaping_weight(metadata['shaping_weight'])
     probe=FrozenCornerEnv(config,skill,reward_preset=metadata['reward_preset'],milestones=metadata.get('milestones',False),
-                          objective=objective,track=track)
+                          objective=objective,track=track,shaping_weight=weight)
     try:
-        if (metadata['task']!=task_name(objective,track) or metadata.get('track')!=track_identity(track)
+        if (metadata['task']!=task_name(objective,track,weight) or metadata.get('track')!=track_identity(track)
                 or metadata['implementation_hash']!=corner_hash()
                 or metadata['config_hash']!=configuration_hash({**config,'dt':1/60})
                 or metadata['skill_fingerprint']!=skill.fingerprint
@@ -208,12 +253,14 @@ def load_corner_policy(path,config,skill,track=None):
 
 class CornerCallback(BaseCallback):
     def __init__(self,config,skill,output,seed,period,validation_seed,episodes,observations,reward_preset='gather',milestones=False,
-                 objective='countersteer_exit',track=None):
+                 objective='countersteer_exit',track=None,shaping_weight=1.,subset='select'):
         super().__init__();self.config=config;self.skill=skill;self.output=output;self.seed=seed
         self.period=period;self.next_check=period;self.validation_seed=validation_seed;self.count=episodes
         self.observations=observations;self.best=float('inf');self.history=[];self.completed=[]
         self.reward_preset=reward_preset;self.milestones=bool(milestones);self.implementation=corner_hash()
         self.objective=objective;self.score_key=SELECTION[objective][0];self.track=track
+        self.shaping_weight=validate_shaping_weight(shaping_weight)
+        self.subset=subset if track is not None else None
         incumbent=output/'best.json'
         if incumbent.exists():
             saved=json.loads(incumbent.read_text())
@@ -221,6 +268,7 @@ class CornerCallback(BaseCallback):
                     or saved['config_hash']!=configuration_hash({**config,'dt':1/60})
                     or saved['reward_preset']!=reward_preset or saved.get('milestones',False)!=self.milestones
                     or saved.get('objective','countersteer_exit')!=objective or saved.get('track')!=track_identity(track)
+                    or saved.get('shaping_weight')!=self.shaping_weight or saved.get('selection_entries')!=self.subset
                     or saved['validation_seed']!=validation_seed
                     or saved['validation']['episodes']!=episodes or not (output/'best.zip').exists()):
                 raise ValueError('Existing incumbent uses different validation/configuration; use a new output directory')
@@ -233,7 +281,7 @@ class CornerCallback(BaseCallback):
             if done:self.completed.append({k:info.get(k) for k in ('is_success','reason','segment_seconds','elapsed_seconds',
                 'require_countersteer_exit','countersteer_calls','countersteer_rejected','countersteer_qualified_exits',
                 'nitro_used','small_boost_used','collisions','transition_stage','window_ticks','milestones_paid',
-                'equivalent_seconds','exit_continuation_seconds','nitro_gathered_bottles','rapid_retriggers')})
+                'equivalent_seconds','exit_continuation_seconds','nitro_gathered_bottles','rapid_retriggers','shaping_weight')})
         if self.num_timesteps>=self.next_check:
             self.validate();self.next_check=self.num_timesteps+self.period
         return True
@@ -242,7 +290,8 @@ class CornerCallback(BaseCallback):
         if corner_hash()!=self.implementation:raise RuntimeError('Training source changed during this run')
         for temperature in (None,.5):
             report,_,_=evaluate(self.model,self.config,self.skill,range(self.validation_seed,self.validation_seed+self.count),temperature,
-                                reward_preset=self.reward_preset,objective=self.objective,track=self.track)
+                                reward_preset=self.reward_preset,objective=self.objective,track=self.track,
+                                shaping_weight=self.shaping_weight,subset=self.subset or 'validation')
             a=report['aggregate'];score=a[self.score_key]
             row={'steps':self.num_timesteps,'temperature':temperature,**a,
                  'transition_stages':report.get('transition_audit',{}).get('stages')};self.history.append(row)
@@ -250,7 +299,7 @@ class CornerCallback(BaseCallback):
             if score<self.best:
                 self.best=score;path=self.output/'best.zip';self.model.save(path)
                 metadata=checkpoint_metadata(self.config,self.skill,self.observations,self.seed,temperature,self.reward_preset,self.milestones,
-                                             self.objective,self.track)
+                                             self.objective,self.track,self.shaping_weight,self.subset)
                 metadata['model_timesteps']=self.model.num_timesteps;metadata['validation']=row;metadata['validation_seed']=self.validation_seed
                 path.with_suffix('.json').write_text(json.dumps(metadata,indent=2)+'\n')
                 (self.output/'best-validation.json').write_text(json.dumps(report,indent=2)+'\n')
@@ -276,7 +325,20 @@ def main():
     p.add_argument('--objective',choices=OBJECTIVES,default='countersteer_exit',
                    help='race: exit priced by a real-kernel continuation; no mandatory countersteer exit')
     p.add_argument('--track',type=Path,help='Local corner-track bundle: variable-width course and real entry states')
+    p.add_argument('--shaping-weight',type=float,default=1.,help='Scale of every shaping term; 0 trains on time and terminal pricing only')
+    p.add_argument('--shaping-step',action='store_true',help='Resume a checkpoint under a strictly lower shaping weight (staged phase-out)')
+    p.add_argument('--selection-entries',choices=('select','validation'),default='select',
+                   help='Corner-track entries used to select checkpoints; "select" keeps the "report" half unseen')
+    p.add_argument('--evaluation-entries',choices=ENTRY_SUBSETS,default='report',help='Corner-track entries for --eval-only')
+    p.add_argument('--human-replay',type=Path,help='Recorded user inputs for an actor/critic warm start on training entries')
+    p.add_argument('--human-perturbations',type=int,default=7,help='Randomized-reset rollouts per training entry besides the fixed one')
+    p.add_argument('--human-seed',type=int,default=300000);p.add_argument('--human-epochs',type=int,default=30)
     args=p.parse_args()
+    try:validate_shaping_weight(args.shaping_weight)
+    except ValueError as error:p.error(str(error))
+    if args.human_replay and (args.teacher_episodes or args.resume or not args.track or args.human_perturbations<0 or args.human_epochs<=0):
+        p.error('Human warm start needs a corner track and a fresh policy, and excludes the teacher warm start')
+    if args.shaping_step and not args.resume:p.error('--shaping-step continues an existing checkpoint')
     if min(args.steps,args.checkpoint_period,args.validation_episodes,args.envs,args.threads,args.episodes)<=0 or args.warmup_steps<0 or args.envs>32:
         p.error('Positive bounded training/evaluation counts required')
     if (args.teacher_episodes<0 or args.teacher_epochs<=0 or args.teacher_dagger<0 or (args.teacher_dagger and not args.teacher_episodes)
@@ -290,7 +352,7 @@ def main():
     if args.eval_only:
         model,metadata=load_corner_policy(args.resume,config,skill,track)
         report,frames,course=evaluate(model,config,skill,range(args.evaluation_seed,args.evaluation_seed+args.episodes),metadata['selected_temperature'],True,
-                                      metadata['reward_preset'],metadata['objective'],track)
+                                      metadata['reward_preset'],metadata['objective'],track,metadata['shaping_weight'],args.evaluation_entries)
         report['checkpoint_manifest']=metadata;(args.output/'report.json').write_text(json.dumps(report,indent=2)+'\n')
         save_replay(args.output/'replay.html',course,frames,{'stage':'right_angle','evaluation':report['aggregate']},collider=config['collider'])
         print(json.dumps({'aggregate':report['aggregate'],'transition_audit':report['transition_audit']},indent=2));return
@@ -310,48 +372,77 @@ def main():
     manifest_path.write_text(json.dumps(manifest,indent=2)+'\n')
 
 
+def check_resume_reward(metadata,reward_preset,milestones,objective,shaping_weight,shaping_step):
+    """A checkpoint continues under its own reward, or explicitly one shaping step lower (never higher)."""
+    if metadata['reward_preset']!=reward_preset or metadata.get('milestones',False)!=milestones or metadata['objective']!=objective:
+        raise ValueError('Resume reward preset, milestone shaping or objective differs')
+    previous=metadata['shaping_weight']
+    if shaping_step and not shaping_weight<previous:raise ValueError('--shaping-step requires a strictly lower shaping weight')
+    if not shaping_step and shaping_weight!=previous:
+        raise ValueError(f'Checkpoint was trained at shaping weight {previous}; pass --shaping-step to continue at a lower weight')
+
+
+def resume_lineage(path):
+    path=Path(path);metadata=json.loads(path.with_suffix('.json').read_text())
+    return {'checkpoint':str(path),'sha256':hashlib.sha256(path.read_bytes()).hexdigest(),'task':metadata.get('task'),
+            'shaping_weight':metadata.get('shaping_weight'),'model_timesteps':metadata.get('model_timesteps'),
+            'validation':metadata.get('validation'),'selection_entries':metadata.get('selection_entries')}
+
+
 def run_manifest(args,config,skill,track=None):
     root=Path(__file__).resolve().parents[2]
     def git(*command):
         try:return subprocess.run(['git',*command],cwd=root,capture_output=True,text=True,check=True).stdout.strip()
         except (OSError,subprocess.CalledProcessError):return None
+    human=None
+    if args.human_replay:
+        rollouts=len(track.indices('train'))*(args.human_perturbations+1)
+        human=[args.human_seed,args.human_seed+rollouts-1]
     return {'status':'running','started':time.strftime('%Y-%m-%dT%H:%M:%S%z'),'command':sys.argv,
             'arguments':{k:str(v) if isinstance(v,Path) else v for k,v in vars(args).items()},
             'source_root':str(root),'git_commit':git('rev-parse','HEAD'),'git_dirty':bool(git('status','--porcelain','--untracked-files=no')),
             'implementation_hash':corner_hash(),'config_hash':configuration_hash({**config,'dt':1/60}),
             'skill_fingerprint':skill.fingerprint,'track':track_identity(track),
+            'task':task_name(args.objective,track,args.shaping_weight),'shaping_weight':args.shaping_weight,
+            'selection_entries':args.selection_entries if track is not None else None,
+            'selection_entry_indices':list(entry_subset(track,args.selection_entries)) if track is not None else None,
+            'lineage':resume_lineage(args.resume) if args.resume else None,
             'seeds':{'policy':args.seed,'validation':[args.validation_seed,args.validation_seed+args.validation_episodes-1],
                      'teacher':([args.teacher_seed,args.teacher_seed+args.teacher_episodes*(args.teacher_dagger+1)-1]
-                                if args.teacher_episodes else None),
+                                if args.teacher_episodes else None),'human':human,
                      'training_resets':'SB3 DummyVecEnv seeded from the policy seed; randomized starts'}}
 
 
 def train(args,config,skill,track=None):
-    milestones=args.milestones;objective=args.objective
-    probe=FrozenCornerEnv(config,skill,reward_preset=args.reward_preset,milestones=milestones,objective=objective,track=track)
+    milestones=args.milestones;objective=args.objective;weight=args.shaping_weight
+    probe=FrozenCornerEnv(config,skill,reward_preset=args.reward_preset,milestones=milestones,objective=objective,track=track,shaping_weight=weight)
     check_env(probe,warn=True);observations=probe.observation_names;probe.close()
     vec=DummyVecEnv([lambda:Monitor(FrozenCornerEnv(config,skill,require_exit=False,reward_preset=args.reward_preset,milestones=milestones,
-                                                    objective=objective,track=track))
+                                                    objective=objective,track=track,shaping_weight=weight))
                      for _ in range(args.envs)]);vec.seed(args.seed)
     if args.resume:
         model,metadata=load_corner_policy(args.resume,config,skill,track)
-        if metadata['reward_preset']!=args.reward_preset or metadata.get('milestones',False)!=milestones or metadata['objective']!=objective:
-            raise ValueError('Resume reward preset, milestone shaping or objective differs')
+        check_resume_reward(metadata,args.reward_preset,milestones,objective,weight,args.shaping_step)
         model.set_env(vec)
     else:
         model=PPO('MlpPolicy',vec,device='cpu',seed=args.seed,n_steps=128,batch_size=128,n_epochs=4,gamma=.995,
                   learning_rate=args.learning_rate,ent_coef=args.ent_coef,policy_kwargs={'net_arch':{'pi':[64,64],'vf':[64,64]}},verbose=1)
     started=time.perf_counter()
     callback=CornerCallback(config,skill,args.output,args.seed,args.checkpoint_period,args.validation_seed,args.validation_episodes,
-                            observations,args.reward_preset,milestones,objective,track)
+                            observations,args.reward_preset,milestones,objective,track,weight,args.selection_entries)
     warmstart=None
     if args.teacher_episodes:
         warmstart=teacher_warmstart(model,config,skill,TeacherParams(**args.teacher_params),
                                     range(args.teacher_seed,args.teacher_seed+args.teacher_episodes),args.teacher_epochs,
-                                    args.reward_preset,milestones,model.gamma,args.teacher_dagger,objective,track)
+                                    args.reward_preset,milestones,model.gamma,args.teacher_dagger,objective,track,weight)
         (args.output/'teacher-warmstart.json').write_text(json.dumps(warmstart,indent=2)+'\n')
         print('CORNER_TEACHER '+json.dumps({**{k:v for k,v in warmstart.items() if k!='rounds'},
               'rounds':[{k:r[k] for k in ('round','teacher_probability','rollout_successes','greedy_action_agreement')} for r in warmstart['rounds']]}),flush=True)
+    if args.human_replay:
+        warmstart=human_warmstart(model,config,skill,track,args.human_replay,args.human_perturbations,args.human_seed,args.human_epochs,
+                                  args.reward_preset,milestones,model.gamma,objective,weight)
+        (args.output/'human-warmstart.json').write_text(json.dumps(warmstart,indent=2)+'\n')
+        print('CORNER_HUMAN '+json.dumps({k:v for k,v in warmstart.items() if k not in ('rollouts','loss_history')}),flush=True)
     if args.resume or warmstart:
         callback.init_callback(model);callback.validate() # Record the starting policy before any PPO update.
     if args.warmup_steps and not args.resume:model.learn(args.warmup_steps)
@@ -362,11 +453,12 @@ def train(args,config,skill,track=None):
     model.learn(args.steps,callback=callback,reset_num_timesteps=False)
     callback.validate();model.save(args.output/'final.zip')
     metadata=checkpoint_metadata(config,skill,observations,args.seed,reward_preset=args.reward_preset,milestones=milestones,
-                                 objective=objective,track=track)
+                                 objective=objective,track=track,shaping_weight=weight,selection_entries=callback.subset)
     metadata['model_timesteps']=model.num_timesteps
     (args.output/'final.json').write_text(json.dumps(metadata,indent=2)+'\n')
     summary={'wall_seconds':time.perf_counter()-started,'seed':args.seed,'warmup_steps':0 if args.resume else args.warmup_steps,
-             'constrained_steps':args.steps,'milestones':milestones,'objective':objective,'teacher_warmstart':bool(warmstart),
+             'constrained_steps':args.steps,'milestones':milestones,'objective':objective,'shaping_weight':weight,
+             'teacher_warmstart':bool(args.teacher_episodes),'human_warmstart':bool(args.human_replay),
              'best_validation_seconds':callback.best,'validation_history':callback.history,
              'training_episodes':callback.completed,'skill_fingerprint_before':skill.fingerprint,
              'skill_fingerprint_after':FrozenCountersteer.load(args.skill,config).fingerprint}
