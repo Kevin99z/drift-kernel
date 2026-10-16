@@ -19,6 +19,10 @@ DriftKernel is a standalone C++17 static-world, three-dimensional arcade vehicle
 - `python/drift_kernel/train.py`: CPU PPO train/resume/evaluate, versioned checkpoint manifests and run reports.
 - `python/drift_kernel/countersteer.py`: isolated Orbit countersteer-duration environment with .5s post-release terminal-speed objective.
 - `python/drift_kernel/train_countersteer.py`: native exhaustive duration teachers, actor warm-start, PPO and deterministic held-out skill evaluation.
+- `python/drift_kernel/frozen_countersteer.py`: checksummed actor-only NumPy export and immutable inference, independent of whole-corner gradients.
+- `python/drift_kernel/corner_env.py`: wrapper with exact 60Hz countersteer timers, native input accounting and 20Hz driving decisions.
+- `python/drift_kernel/train_corner.py`: whole-corner warmup, constrained PPO, validation-time model selection and separate held-out evaluation.
+- `python/drift_kernel/audit_countersteer.py`: exhaustive duration comparisons from reached native states, retaining actual boost clocks.
 - `python/drift_kernel/study.py`: paired start/finish timing, failed-episode penalties, native drift-input diagnostics and controlled action sampling.
 - `python/drift_kernel/replay.py`: standalone top-down native-state replay.
 - `python/tests/`: native, geometry, environment and optional private TS parity tests.
@@ -73,3 +77,6 @@ The right-angle task scores a finite physical finish gate rather than only route
 
 ### Countersteer duration skill
 A separate one-decision task chooses how long to hold opposite steering plus drift, then releases both for exactly 0.5s. It maximizes terminal speed under uninterrupted native nitro, with alignment reported only as diagnostics. Controlled mature-drift warm starts isolate the subskill; they do not establish reachable driving states or full-corner competence.
+
+### Frozen corner controller
+The duration actor is exported once to a private versioned directory with checksums and source/configuration fingerprints. The driving actor keeps the five existing controls and requests the skill with opposite steering plus drift. Its hold and 30 neutral ticks run without changing C++ equations or gifting nitro. Real nitro/small-boost buttons remain available. Observations/snapshots include timers. A constrained finish requires released drift around the apex and an actual native return from that same uninterrupted drift, completed after the bend. The original standalone environment stays unchanged.

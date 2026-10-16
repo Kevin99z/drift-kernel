@@ -56,6 +56,8 @@ See [training, private profiles and replay](docs/python-training.md). Public syn
 
 The right-angle study times a fixed finish 180m beyond the bend. A separate [Orbit countersteer-duration task](docs/countersteer-training.md) learns opposite-steering + drift hold time, releases both, and maximizes speed after 0.5s under continuous nitro. It uses native duration teachers and PPO, with deterministic inference and alignment diagnostics. Original Orbit parameters are required for this task and are not distributed.
 
+[Frozen countersteer corner training](docs/frozen-corner-training.md) exports that actor to checksummed NumPy weights, then trains a separate 20Hz driving PPO around it. The subpolicy executes at 60Hz and never receives optimizer updates. Whole-corner checkpoints are selected by failure-capped elapsed time, with disjoint validation/test starts and optional native duration audits on reached states.
+
 ## Scope and next work
 
 Static 3D contact is implemented. Track animation, moving obstacles, forced paths/teleports, changing gravity frames, original-game route gates and lap timing are not yet ported. The Python layer implements gates/timing for the authored training course. The Node adapter rejects unsupported takeover/trigger state; it never quietly substitutes a flat solver. Packed native batch stepping, browser WebAssembly bindings and advanced-course curricula remain subsequent work. Python PPO now uses persistent native instances through Gymnasium. The browser game still uses its TypeScript reference while this kernel is validated.
