@@ -209,3 +209,75 @@ class BatchCornerEnv:
     def state(self, index):
         return self.core.state(index)
 
+
+class CudaBatchCornerEnv:
+    """The batch on a CUDA device in float32 (extension _batch_cuda, built with CMake -DDK_CUDA=ON).
+
+    Every buffer is a torch CUDA tensor aliasing device memory and every kernel runs on torch's current stream, so a
+    training loop can feed actions and read observations/rewards without host round trips. The frozen skill runs
+    as one batched torch MLP over all environments each tick; the kernels use its result only where requested.
+    Resets are explicit (reset_explicit, identical draws to the CPU backends) or on-device random (reset_random).
+    """
+    BUFFERS = ('actions', 'ticks', 'need', 'skill_obs', 'obs', 'reward', 'terminated', 'truncated', 'done', 'mask', 'reset_index',
+               'reset_draws', 'errors', 'info_array')
+
+    def __init__(self, config, skill, num_envs, *, track=None, reward_preset='gather', milestones=False, objective='countersteer_exit',
+                 shaping_weight=1., require_exit=True, interleaved=False, device='cuda', seed=0):
+        import torch
+        self.torch = torch
+        self.config, self.course, options, entries, corners = environment_options(config, skill, track, reward_preset, milestones, objective,
+                                                                                 shaping_weight, require_exit)
+        self.track, self.num_envs, self.device, self.seed, self.counter = track, int(num_envs), torch.device(device), int(seed), 0
+        module = load_extension('_batch_cuda')
+        train = list(track.indices('train')) if track is not None else []
+        with torch.cuda.device(self.device):
+            self.core = module.CornerBatchCuda(self.config, self.course.triangles, self.course.layers, course_arrays(self.course), options,
+                                               entries, corners, train, self.num_envs, bool(interleaved))
+        for name in self.BUFFERS:
+            setattr(self, name, torch.as_tensor(getattr(self.core, name), device=self.device))
+        self.info_fields = module.info_fields
+        self.skill = SkillInference(skill, 'torch', self.device)
+        self.observation_space = gym.spaces.Box(-10., 10., shape=(module.observation_size,), dtype=np.float32)
+        self.action_space = gym.spaces.MultiDiscrete([3, 2, 2, 2, 2])
+
+    def _stream(self):
+        return self.torch.cuda.current_stream(self.device).cuda_stream
+
+    def _skill(self):
+        self.ticks.copy_(self.skill.tensor_ticks(self.skill_obs))
+
+    def reset_explicit(self, mask, index, draws):
+        """mask (N,) bool; index (N,) entry or corner; draws (N,4): [randomize, shift, turn] or [offset, lateral, jitter]."""
+        self.mask.copy_(self.torch.as_tensor(mask, device=self.device).to(self.torch.uint8))
+        self.reset_index.copy_(self.torch.as_tensor(index, device=self.device).to(self.torch.int32))
+        self.reset_draws.copy_(self.torch.as_tensor(draws, device=self.device).to(self.torch.float32))
+        self.core.reset_explicit(self._stream()); self._skill(); self.core.reset_finish(self._stream())
+
+    def reset_random(self, mask=None):
+        """Masked resets drawing training entries (or corners) and jitter on the device; default: finished envs."""
+        self.mask.copy_(self.done if mask is None else self.torch.as_tensor(mask, device=self.device).to(self.torch.uint8))
+        self.core.reset_random(self.seed, self.counter, self._stream()); self.counter += 1
+        self._skill(); self.core.reset_finish(self._stream())
+
+    def step(self, actions):
+        self.actions.copy_(self.torch.as_tensor(actions, device=self.device).to(self.torch.int32))
+        stream = self._stream()
+        self.core.step_begin(stream)
+        for tick in range(3):
+            self._skill(); self.core.step_continue(tick == 2, stream)
+        return self.obs, self.reward, self.terminated, self.truncated
+
+    def infos(self):
+        self.core.write_info(self._stream())
+        return dict(zip(self.info_fields, self.info_array.T))
+
+    def check(self):
+        bad = self.torch.nonzero(self.errors).flatten()
+        if bad.numel():
+            raise RuntimeError(f'CUDA environments {bad[:8].tolist()} reported error codes {self.errors[bad[:8]].tolist()}')
+
+    def state(self, index):
+        self.core.synchronize(self._stream()); return self.core.state(index)
+
+    def info(self, index):
+        self.core.synchronize(self._stream()); return self.core.info(index)
