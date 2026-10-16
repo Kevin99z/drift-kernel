@@ -101,8 +101,8 @@ class CornerTeacher:
         return [steer+1,0,drift,int(offset>=params.nitro_metres),1]
 
 
-def run_episode(env,teacher,seed,corner_index,randomize=True,observations=None,actions=None):
-    obs,info=env.reset(seed=seed,options={'randomize':randomize,'corner_index':corner_index});teacher.reset()
+def run_episode(env,teacher,seed,corner_index,randomize=True,observations=None,actions=None,options=None):
+    obs,info=env.reset(seed=seed,options=options or {'randomize':randomize,'corner_index':corner_index});teacher.reset()
     done=False;rewards=[]
     while not done:
         action=teacher.act(env)
@@ -117,21 +117,25 @@ def main():
     from .frozen_countersteer import FrozenCountersteer
     from .replay import save_replay
     from .study import aggregate_trials
+    from .track import CornerTrack
+    from .train_corner import reset_options, track_identity
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--config',type=Path,required=True);p.add_argument('--skill',type=Path,required=True)
     p.add_argument('--output',type=Path,required=True);p.add_argument('--start-seed',type=int,required=True)
     p.add_argument('--episodes',type=int,default=32);p.add_argument('--params',type=json.loads,default={})
     p.add_argument('--objective',choices=OBJECTIVES,default='countersteer_exit')
+    p.add_argument('--track',type=Path,help='Local corner-track bundle; episodes cycle through its validation entries')
     args=p.parse_args()
     config=load_config(args.config);skill=FrozenCountersteer.load(args.skill,config);params=TeacherParams(**args.params)
-    env=FrozenCornerEnv(config,skill,record=True,diagnostics=True,objective=args.objective);teacher=CornerTeacher(params);rows=[];frames=[]
+    track=CornerTrack.load(args.track) if args.track else None
+    env=FrozenCornerEnv(config,skill,record=True,diagnostics=True,objective=args.objective,track=track);teacher=CornerTeacher(params);rows=[];frames=[]
     try:
         for i,seed in enumerate(range(args.start_seed,args.start_seed+args.episodes)):
-            info,_=run_episode(env,teacher,seed,i%2)
+            info,_=run_episode(env,teacher,seed,i%2,options=reset_options(track,i))
             rows.append({'seed':seed,**info,'call_states':[{'hold_ticks':s['hold_ticks']} for s in env.controller.starts]})
             if i==0:frames=env.frames.copy()
         report={'controller':'scripted reference driver (not PPO)','params':asdict(params),'skill_fingerprint':skill.fingerprint,
-                'objective':args.objective,'seeds':[args.start_seed,args.start_seed+args.episodes-1],
+                'objective':args.objective,'track':track_identity(track),'seeds':[args.start_seed,args.start_seed+args.episodes-1],
                 'aggregate':{**aggregate_trials(rows,20.),**race_aggregate(rows)},'trials':rows}
         args.output.mkdir(parents=True,exist_ok=True);(args.output/'report.json').write_text(json.dumps(report,indent=2)+'\n')
         save_replay(args.output/'replay.html',env.course,frames,{'stage':'right_angle','evaluation':report['aggregate']},collider=config['collider'])

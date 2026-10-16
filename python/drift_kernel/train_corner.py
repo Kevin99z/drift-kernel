@@ -31,11 +31,12 @@ from .replay import save_replay
 from .study import aggregate_trials, choose_action
 from .train import implementation_hash
 from .rewards import REWARD_PRESETS
+from .track import CornerTrack
 
 
 def corner_hash():
     h=hashlib.sha256(implementation_hash().encode())
-    for name in ('corner_env.py','frozen_countersteer.py','train_corner.py','corner_teacher.py','corner_value.py'):
+    for name in ('corner_env.py','frozen_countersteer.py','train_corner.py','corner_teacher.py','corner_value.py','track.py','countersteer_v2.py'):
         h.update(Path(__file__).with_name(name).read_bytes())
     return h.hexdigest()
 
@@ -44,6 +45,21 @@ TASKS={'countersteer_exit':'right_angle_frozen_countersteer_v1','race':'right_an
 SELECTION={'countersteer_exit':('mean_capped_seconds','Mean start-to-fixed-finish seconds; failures cost20s.'),
            'race':('mean_equivalent_seconds','Mean corner seconds plus a real-kernel 600m exit continuation; '
                    'failures cost 20s plus the reference continuation.')}
+
+
+def task_name(objective,track=None):
+    return TASKS[objective]+(f'@{track.name}' if track is not None else '')
+
+
+def track_identity(track):
+    return {'name':track.name,'digest':track.digest} if track is not None else None
+
+
+def reset_options(track,index):
+    """Evaluation resets: authored corners alternate; corner tracks cycle through validation entries."""
+    if track is None:return {'randomize':True,'corner_index':index%2}
+    entries=track.indices('validation') or track.indices('train')
+    return {'randomize':True,'entry_index':entries[index%len(entries)]}
 
 
 def call_state(entry,course):
@@ -68,15 +84,15 @@ def transition_audit(rows,calls):
     return audit
 
 
-def evaluate(model,config,skill,seeds,temperature=None,record=False,reward_preset='gather',objective='countersteer_exit'):
+def evaluate(model,config,skill,seeds,temperature=None,record=False,reward_preset='gather',objective='countersteer_exit',track=None):
     env=FrozenCornerEnv(config,skill,require_exit=True,record=record,diagnostics=True,reward_preset=reward_preset,
-                        objective=objective);rows=[];frames=[];starts=[];calls=[]
+                        objective=objective,track=track);rows=[];frames=[];starts=[];calls=[]
     try:
         # Validation must not change the training actor's random stream.
         with torch.random.fork_rng(devices=[]):
             for i,seed in enumerate(seeds):
                 torch.manual_seed(int(seed)+987654)
-                obs,_=env.reset(seed=int(seed),options={'randomize':True,'corner_index':i%2})
+                obs,_=env.reset(seed=int(seed),options=reset_options(track,i))
                 done=False
                 while not done:
                     action=choose_action(model,obs,True,temperature)
@@ -92,8 +108,8 @@ def evaluate(model,config,skill,seeds,temperature=None,record=False,reward_prese
 
 
 def checkpoint_metadata(config,skill,observations,seed,temperature=None,reward_preset='gather',milestones=False,
-                        objective='countersteer_exit'):
-    return {'schema':1,'task':TASKS[objective],'objective':objective,'config_hash':configuration_hash({**config,'dt':1/60}),
+                        objective='countersteer_exit',track=None):
+    return {'schema':1,'task':task_name(objective,track),'objective':objective,'track':track_identity(track),'config_hash':configuration_hash({**config,'dt':1/60}),
             'implementation_hash':corner_hash(),'skill_fingerprint':skill.fingerprint,
             'observation_names':list(observations),'action_schema':list(ACTION_SCHEMA),
             'physics_hz':60,'decision_hz':20,'require_countersteer_exit':objective=='countersteer_exit','seed':seed,
@@ -105,7 +121,8 @@ def _collect(env,teacher,seeds,model,beta,rng,gamma,data):
     """Roll out a teacher/actor mixture; every visited state is labelled with the teacher action."""
     episodes=[]
     for i,seed in enumerate(seeds):
-        obs,_=env.reset(seed=int(seed),options={'randomize':True,'corner_index':i%2});teacher.reset()
+        options={'randomize':True} if env.track is not None else {'randomize':True,'corner_index':i%2}
+        obs,_=env.reset(seed=int(seed),options=options);teacher.reset()
         done=False;rewards=[];start=len(data['x'])
         while not done:
             label=teacher.act(env);data['x'].append(obs);data['y'].append(label)
@@ -140,13 +157,14 @@ def _fit(policy,data,epochs,generator):
 
 
 def teacher_warmstart(model,config,skill,params,seeds,epochs,reward_preset,milestones,gamma,dagger_rounds=0,
-                      objective='countersteer_exit'):
+                      objective='countersteer_exit',track=None):
     """Behaviour-clone the actor and fit the critic on scripted-driver returns before PPO.
 
     Optional DAgger rounds roll out on fresh consecutive seeds after the demonstrations;
     the teacher share halves each round.
     """
-    env=FrozenCornerEnv(config,skill,require_exit=True,reward_preset=reward_preset,milestones=milestones,objective=objective)
+    env=FrozenCornerEnv(config,skill,require_exit=True,reward_preset=reward_preset,milestones=milestones,objective=objective,
+                        track=track)
     teacher=CornerTeacher(params);data={'x':[],'y':[],'returns':[]};rounds=[]
     rng=np.random.default_rng(int(seeds[0]));generator=torch.Generator().manual_seed(int(seeds[0]))
     count=len(seeds);first=int(seeds[0])
@@ -167,14 +185,15 @@ def teacher_warmstart(model,config,skill,params,seeds,epochs,reward_preset,miles
             'rounds':rounds}
 
 
-def load_corner_policy(path,config,skill):
+def load_corner_policy(path,config,skill,track=None):
     path=Path(path);metadata=json.loads(path.with_suffix('.json').read_text())
     objective=metadata.get('objective','countersteer_exit')
     if objective not in OBJECTIVES:raise ValueError('Unknown corner checkpoint objective')
     probe=FrozenCornerEnv(config,skill,reward_preset=metadata['reward_preset'],milestones=metadata.get('milestones',False),
-                          objective=objective)
+                          objective=objective,track=track)
     try:
-        if (metadata['task']!=TASKS[objective] or metadata['implementation_hash']!=corner_hash()
+        if (metadata['task']!=task_name(objective,track) or metadata.get('track')!=track_identity(track)
+                or metadata['implementation_hash']!=corner_hash()
                 or metadata['config_hash']!=configuration_hash({**config,'dt':1/60})
                 or metadata['skill_fingerprint']!=skill.fingerprint
                 or metadata['observation_names']!=list(probe.observation_names)
@@ -189,19 +208,19 @@ def load_corner_policy(path,config,skill):
 
 class CornerCallback(BaseCallback):
     def __init__(self,config,skill,output,seed,period,validation_seed,episodes,observations,reward_preset='gather',milestones=False,
-                 objective='countersteer_exit'):
+                 objective='countersteer_exit',track=None):
         super().__init__();self.config=config;self.skill=skill;self.output=output;self.seed=seed
         self.period=period;self.next_check=period;self.validation_seed=validation_seed;self.count=episodes
         self.observations=observations;self.best=float('inf');self.history=[];self.completed=[]
         self.reward_preset=reward_preset;self.milestones=bool(milestones);self.implementation=corner_hash()
-        self.objective=objective;self.score_key=SELECTION[objective][0]
+        self.objective=objective;self.score_key=SELECTION[objective][0];self.track=track
         incumbent=output/'best.json'
         if incumbent.exists():
             saved=json.loads(incumbent.read_text())
             if (saved['implementation_hash']!=self.implementation or saved['skill_fingerprint']!=skill.fingerprint
                     or saved['config_hash']!=configuration_hash({**config,'dt':1/60})
                     or saved['reward_preset']!=reward_preset or saved.get('milestones',False)!=self.milestones
-                    or saved.get('objective','countersteer_exit')!=objective
+                    or saved.get('objective','countersteer_exit')!=objective or saved.get('track')!=track_identity(track)
                     or saved['validation_seed']!=validation_seed
                     or saved['validation']['episodes']!=episodes or not (output/'best.zip').exists()):
                 raise ValueError('Existing incumbent uses different validation/configuration; use a new output directory')
@@ -223,7 +242,7 @@ class CornerCallback(BaseCallback):
         if corner_hash()!=self.implementation:raise RuntimeError('Training source changed during this run')
         for temperature in (None,.5):
             report,_,_=evaluate(self.model,self.config,self.skill,range(self.validation_seed,self.validation_seed+self.count),temperature,
-                                reward_preset=self.reward_preset,objective=self.objective)
+                                reward_preset=self.reward_preset,objective=self.objective,track=self.track)
             a=report['aggregate'];score=a[self.score_key]
             row={'steps':self.num_timesteps,'temperature':temperature,**a,
                  'transition_stages':report.get('transition_audit',{}).get('stages')};self.history.append(row)
@@ -231,7 +250,7 @@ class CornerCallback(BaseCallback):
             if score<self.best:
                 self.best=score;path=self.output/'best.zip';self.model.save(path)
                 metadata=checkpoint_metadata(self.config,self.skill,self.observations,self.seed,temperature,self.reward_preset,self.milestones,
-                                             self.objective)
+                                             self.objective,self.track)
                 metadata['model_timesteps']=self.model.num_timesteps;metadata['validation']=row;metadata['validation_seed']=self.validation_seed
                 path.with_suffix('.json').write_text(json.dumps(metadata,indent=2)+'\n')
                 (self.output/'best-validation.json').write_text(json.dumps(report,indent=2)+'\n')
@@ -256,6 +275,7 @@ def main():
     p.add_argument('--ent-coef',type=float,default=.01)
     p.add_argument('--objective',choices=OBJECTIVES,default='countersteer_exit',
                    help='race: exit priced by a real-kernel continuation; no mandatory countersteer exit')
+    p.add_argument('--track',type=Path,help='Local corner-track bundle: variable-width course and real entry states')
     args=p.parse_args()
     if min(args.steps,args.checkpoint_period,args.validation_episodes,args.envs,args.threads,args.episodes)<=0 or args.warmup_steps<0 or args.envs>32:
         p.error('Positive bounded training/evaluation counts required')
@@ -264,22 +284,23 @@ def main():
     if args.teacher_episodes and args.resume:p.error('Teacher warm start only applies to a fresh policy')
     if args.eval_only and not args.resume:p.error('--eval-only requires --resume')
     torch.set_num_threads(args.threads);config=load_config(args.config);skill=FrozenCountersteer.load(args.skill,config)
+    track=CornerTrack.load(args.track) if args.track else None
     args.output.mkdir(parents=True,exist_ok=True)
     if not args.eval_only and not args.resume and any(args.output.glob('*.zip')):p.error('Training output already has checkpoints; resume explicitly or use a new directory')
     if args.eval_only:
-        model,metadata=load_corner_policy(args.resume,config,skill)
+        model,metadata=load_corner_policy(args.resume,config,skill,track)
         report,frames,course=evaluate(model,config,skill,range(args.evaluation_seed,args.evaluation_seed+args.episodes),metadata['selected_temperature'],True,
-                                      metadata['reward_preset'],metadata['objective'])
+                                      metadata['reward_preset'],metadata['objective'],track)
         report['checkpoint_manifest']=metadata;(args.output/'report.json').write_text(json.dumps(report,indent=2)+'\n')
         save_replay(args.output/'replay.html',course,frames,{'stage':'right_angle','evaluation':report['aggregate']},collider=config['collider'])
         print(json.dumps({'aggregate':report['aggregate'],'transition_audit':report['transition_audit']},indent=2));return
     manifest_path=args.output/'run-manifest.json'
-    manifest=run_manifest(args,config,skill)
+    manifest=run_manifest(args,config,skill,track)
     manifest_path.write_text(json.dumps(manifest,indent=2)+'\n')
     def terminate(signum,_frame):raise KeyboardInterrupt(f'signal {signum}')
     for number in (signal.SIGTERM,signal.SIGHUP):signal.signal(number,terminate)
     try:
-        summary=train(args,config,skill)
+        summary=train(args,config,skill,track)
     except BaseException as error:
         manifest.update(status='interrupted' if isinstance(error,KeyboardInterrupt) else 'failed',
                         finished=time.strftime('%Y-%m-%dT%H:%M:%S%z'),error=traceback.format_exc())
@@ -289,7 +310,7 @@ def main():
     manifest_path.write_text(json.dumps(manifest,indent=2)+'\n')
 
 
-def run_manifest(args,config,skill):
+def run_manifest(args,config,skill,track=None):
     root=Path(__file__).resolve().parents[2]
     def git(*command):
         try:return subprocess.run(['git',*command],cwd=root,capture_output=True,text=True,check=True).stdout.strip()
@@ -298,22 +319,22 @@ def run_manifest(args,config,skill):
             'arguments':{k:str(v) if isinstance(v,Path) else v for k,v in vars(args).items()},
             'source_root':str(root),'git_commit':git('rev-parse','HEAD'),'git_dirty':bool(git('status','--porcelain','--untracked-files=no')),
             'implementation_hash':corner_hash(),'config_hash':configuration_hash({**config,'dt':1/60}),
-            'skill_fingerprint':skill.fingerprint,
+            'skill_fingerprint':skill.fingerprint,'track':track_identity(track),
             'seeds':{'policy':args.seed,'validation':[args.validation_seed,args.validation_seed+args.validation_episodes-1],
                      'teacher':([args.teacher_seed,args.teacher_seed+args.teacher_episodes*(args.teacher_dagger+1)-1]
                                 if args.teacher_episodes else None),
                      'training_resets':'SB3 DummyVecEnv seeded from the policy seed; randomized starts'}}
 
 
-def train(args,config,skill):
+def train(args,config,skill,track=None):
     milestones=args.milestones;objective=args.objective
-    probe=FrozenCornerEnv(config,skill,reward_preset=args.reward_preset,milestones=milestones,objective=objective)
+    probe=FrozenCornerEnv(config,skill,reward_preset=args.reward_preset,milestones=milestones,objective=objective,track=track)
     check_env(probe,warn=True);observations=probe.observation_names;probe.close()
     vec=DummyVecEnv([lambda:Monitor(FrozenCornerEnv(config,skill,require_exit=False,reward_preset=args.reward_preset,milestones=milestones,
-                                                    objective=objective))
+                                                    objective=objective,track=track))
                      for _ in range(args.envs)]);vec.seed(args.seed)
     if args.resume:
-        model,metadata=load_corner_policy(args.resume,config,skill)
+        model,metadata=load_corner_policy(args.resume,config,skill,track)
         if metadata['reward_preset']!=args.reward_preset or metadata.get('milestones',False)!=milestones or metadata['objective']!=objective:
             raise ValueError('Resume reward preset, milestone shaping or objective differs')
         model.set_env(vec)
@@ -322,12 +343,12 @@ def train(args,config,skill):
                   learning_rate=args.learning_rate,ent_coef=args.ent_coef,policy_kwargs={'net_arch':{'pi':[64,64],'vf':[64,64]}},verbose=1)
     started=time.perf_counter()
     callback=CornerCallback(config,skill,args.output,args.seed,args.checkpoint_period,args.validation_seed,args.validation_episodes,
-                            observations,args.reward_preset,milestones,objective)
+                            observations,args.reward_preset,milestones,objective,track)
     warmstart=None
     if args.teacher_episodes:
         warmstart=teacher_warmstart(model,config,skill,TeacherParams(**args.teacher_params),
                                     range(args.teacher_seed,args.teacher_seed+args.teacher_episodes),args.teacher_epochs,
-                                    args.reward_preset,milestones,model.gamma,args.teacher_dagger,objective)
+                                    args.reward_preset,milestones,model.gamma,args.teacher_dagger,objective,track)
         (args.output/'teacher-warmstart.json').write_text(json.dumps(warmstart,indent=2)+'\n')
         print('CORNER_TEACHER '+json.dumps({**{k:v for k,v in warmstart.items() if k!='rounds'},
               'rounds':[{k:r[k] for k in ('round','teacher_probability','rollout_successes','greedy_action_agreement')} for r in warmstart['rounds']]}),flush=True)
@@ -341,7 +362,7 @@ def train(args,config,skill):
     model.learn(args.steps,callback=callback,reset_num_timesteps=False)
     callback.validate();model.save(args.output/'final.zip')
     metadata=checkpoint_metadata(config,skill,observations,args.seed,reward_preset=args.reward_preset,milestones=milestones,
-                                 objective=objective)
+                                 objective=objective,track=track)
     metadata['model_timesteps']=model.num_timesteps
     (args.output/'final.json').write_text(json.dumps(metadata,indent=2)+'\n')
     summary={'wall_seconds':time.perf_counter()-started,'seed':args.seed,'warmup_steps':0 if args.resume else args.warmup_steps,

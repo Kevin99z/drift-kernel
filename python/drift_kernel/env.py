@@ -51,8 +51,12 @@ class DriftEnv(gym.Env):
     metadata = {'render_modes': []}
 
     def __init__(self, config: dict, course: Course | None = None, stage: str = 'full',
-                 physics_hz: int = 60, decision_hz: int = 20, max_seconds: float | None = None, reward_preset: str = 'gather'):
+                 physics_hz: int = 60, decision_hz: int = 20, max_seconds: float | None = None, reward_preset: str = 'gather',
+                 track=None):
         super().__init__()
+        if track is not None and course is not None:
+            raise ValueError('A corner track already defines its course')
+        self.track = track
         if stage not in STAGES:
             raise ValueError(f'Unknown curriculum stage: {stage}')
         if physics_hz < 30 or decision_hz <= 0 or physics_hz % decision_hz:
@@ -64,7 +68,7 @@ class DriftEnv(gym.Env):
         self.reward_preset = reward_preset
         self.config = copy.deepcopy(config)
         self.config['dt'] = 1.0 / physics_hz
-        self.course = course or Course.canal_rectangle()
+        self.course = track.course if track is not None else course or Course.canal_rectangle()
         self.config_hash = configuration_hash(self.config)
         self.dt = 1.0 / physics_hz
         self.substeps = physics_hz // decision_hz
@@ -72,10 +76,14 @@ class DriftEnv(gym.Env):
         for geometry in (self.course.centerline, self.course.inner, self.course.outer, self.course.gate_s):
             course_hash.update(geometry.tobytes())
         self.course_hash = course_hash.hexdigest()
-        self.environment_hash = configuration_hash({'physics': self.config_hash, 'course': self.course_hash,
-                                                     'physics_hz': physics_hz, 'decision_hz': decision_hz,
-                                                     'max_seconds': max_seconds, 'observation_schema': OBSERVATION_SCHEMA_VERSION,
-                                                     'reward_version': REWARD_VERSION, 'reward_preset': reward_preset, 'curriculum_stages': STAGES})
+        identity = {'physics': self.config_hash, 'course': self.course_hash,
+                    'physics_hz': physics_hz, 'decision_hz': decision_hz,
+                    'max_seconds': max_seconds, 'observation_schema': OBSERVATION_SCHEMA_VERSION,
+                    'reward_version': REWARD_VERSION, 'reward_preset': reward_preset, 'curriculum_stages': STAGES}
+        if track is not None:
+            identity['track'] = track.digest
+        self.environment_hash = configuration_hash(identity)
+        self.entry_index = None
         self.stage = self._next_stage = stage
         self.max_seconds = max_seconds
         self.action_space = gym.spaces.MultiDiscrete([3, 2, 2, 2, 2])
@@ -120,7 +128,10 @@ class DriftEnv(gym.Env):
         self.segment_goal = settings['goal']
         self._stage_limit = self.max_seconds or settings['seconds']
         start_s = settings['start_s']
-        if self.stage == 'right_angle':
+        self.entry_index = None
+        if self.stage == 'right_angle' and self.track is not None:
+            index = self._restore_entry(options)
+        elif self.stage == 'right_angle':
             corners = self.course.right_angle_corners
             if not corners:
                 raise ValueError('Right-angle curriculum needs a sharp corner')
@@ -128,12 +139,70 @@ class DriftEnv(gym.Env):
             if index < 0 or index >= len(corners):
                 raise ValueError('Invalid right-angle corner index')
             start_s = corners[index][0] - 70.
-        lateral = .4*self.course.half_width if self.stage == 'right_angle' else 0.0
-        heading_jitter = 0.0
-        if options.get('randomize', self.stage != 'full'):
-            start_s += float(self.np_random.uniform(0, 15))
-            lateral += float(self.np_random.uniform(-.5, .5))
-            heading_jitter = float(self.np_random.uniform(-.02, .02))
+        if self.entry_index is None:
+            lateral = .4*self.course.half_width if self.stage == 'right_angle' else 0.0
+            heading_jitter = 0.0
+            if options.get('randomize', self.stage != 'full'):
+                start_s += float(self.np_random.uniform(0, 15))
+                lateral += float(self.np_random.uniform(-.5, .5))
+                heading_jitter = float(self.np_random.uniform(-.02, .02))
+            self._restore_start(settings, start_s, lateral, heading_jitter)
+        self.state = self.sim.snapshot()
+        self.projection = self.course.project(self.state['position']['x'], self.state['position']['z'])
+        self.start_s = self.projection.s
+        if self.stage == 'right_angle':
+            exit_distance = self.track.exit_metres if self.track is not None else settings['exit_distance']
+            self.segment_goal = (self.course.right_angle_corners[index][0] + exit_distance - self.start_s) % self.course.length
+        self.next_gate = int(np.searchsorted(self.course.gate_s, self.start_s + 1e-7)) % len(self.course.gate_s)
+        self.gates_passed = 0
+        self.ledger = ProgressLedger()
+        self.previous_action = [1, 0, 0, 0, 0]
+        self.elapsed = 0.0
+        self.physics_steps = 0
+        self.collisions = 0
+        self.reward_totals = dict.fromkeys(REWARD_KEYS, 0.)
+        self.reward_components = dict.fromkeys(REWARD_KEYS, 0.)
+        self.corner_gather_paid = [0.] * len(self.course.right_angle_corners)
+        self.lap_seconds = None
+        self.segment_seconds = None
+        self.finish_speed_kmh = None
+        self._done = False
+        return self._observation(), self._info()
+
+    def _restore_entry(self, options) -> int:
+        """Restore a recorded real entry state; randomized resets add a small rigid pose offset."""
+        entries = self.track.entries
+        randomize = options.get('randomize', True)
+        if 'entry_index' in options:
+            choice = options['entry_index']
+            if isinstance(choice, bool) or not isinstance(choice, (int, np.integer)):
+                raise ValueError('Invalid corner-track entry index')
+            choice = int(choice)
+        else:
+            train = self.track.indices('train')
+            choice = train[int(self.np_random.integers(len(train)))] if randomize else train[0]
+        if not 0 <= choice < len(entries):
+            raise ValueError('Invalid corner-track entry index')
+        entry = entries[choice]
+        initial = copy.deepcopy(self._initial)
+        initial.pop('groundContact', None)
+        initial.update({k: copy.deepcopy(v) for k, v in entry['state'].items() if k in initial})
+        initial['position'] = {**self._initial['position'], **{k: v for k, v in entry['state']['position'].items() if k in self._initial['position']}}
+        if randomize:
+            # Shift across the lane and rotate body and velocity together: slip, yaw and drift history stay real.
+            heading = self.course.project(initial['position']['x'], initial['position']['z']).heading
+            shift = float(self.np_random.uniform(-1., 1.)); turn = float(self.np_random.uniform(-.5, .5)) * math.pi / 180
+            initial['position']['x'] += math.cos(heading) * shift
+            initial['position']['z'] -= math.sin(heading) * shift
+            vx, vz = initial['velocity']['x'], initial['velocity']['z']
+            initial['velocity'] = {**initial['velocity'], 'x': vx * math.cos(turn) + vz * math.sin(turn),
+                                   'z': -vx * math.sin(turn) + vz * math.cos(turn)}
+            initial['heading'] += turn
+        self.sim.restore(initial)
+        self.entry_index = choice
+        return entry['corner_index']
+
+    def _restore_start(self, settings, start_s, lateral, heading_jitter) -> None:
         point = self.course.sample(start_s)
         initial = copy.deepcopy(self._initial)
         initial.pop('groundContact', None)
@@ -150,26 +219,6 @@ class DriftEnv(gym.Env):
         self.sim.restore(initial)
         if self.stage != 'right_angle':
             self.sim.start_boost()
-        self.state = self.sim.snapshot()
-        self.projection = self.course.project(self.state['position']['x'], self.state['position']['z'])
-        self.start_s = self.projection.s
-        if self.stage == 'right_angle':
-            self.segment_goal = (corners[index][0] + settings['exit_distance'] - self.start_s) % self.course.length
-        self.next_gate = int(np.searchsorted(self.course.gate_s, self.start_s + 1e-7)) % len(self.course.gate_s)
-        self.gates_passed = 0
-        self.ledger = ProgressLedger()
-        self.previous_action = [1, 0, 0, 0, 0]
-        self.elapsed = 0.0
-        self.physics_steps = 0
-        self.collisions = 0
-        self.reward_totals = dict.fromkeys(REWARD_KEYS, 0.)
-        self.reward_components = dict.fromkeys(REWARD_KEYS, 0.)
-        self.corner_gather_paid = [0.] * len(self.course.right_angle_corners)
-        self.lap_seconds = None
-        self.segment_seconds = None
-        self.finish_speed_kmh = None
-        self._done = False
-        return self._observation(), self._info()
 
     def step(self, action):
         if self._closed or self._done:
@@ -366,7 +415,7 @@ class DriftEnv(gym.Env):
                 'progress_metres': self.ledger.position, 'credited_metres': self.ledger.high_water,
                 'gates_passed': self.gates_passed, 'next_gate': self.next_gate, 'lap_seconds': self.lap_seconds, 'segment_seconds': self.segment_seconds,
                 'finish_speed_kmh': self.finish_speed_kmh, 'segment_goal_metres': self.segment_goal,
-                'is_success': reason in ('segment_complete', 'lap_complete'), 'reason': reason,
+                'is_success': reason in ('segment_complete', 'lap_complete'), 'reason': reason, 'entry_index': self.entry_index,
                 'collisions': self.collisions, 'nitro_used': self.state['nitroUsed'],
                 'small_boost_used': self.state['smallBoostUsed'],
                 'reward_components': self.reward_components.copy(), 'reward_totals': self.reward_totals.copy(),
@@ -386,7 +435,7 @@ class DriftEnv(gym.Env):
                               'segment_goal': self.segment_goal,
                               'done': self._done, 'stage_limit': self._stage_limit,
                               'reward_components': self.reward_components, 'reward_totals': self.reward_totals,
-                              'corner_gather_paid': self.corner_gather_paid,
+                              'corner_gather_paid': self.corner_gather_paid, 'entry_index': self.entry_index,
                               'rng': self.np_random.bit_generator.state})
 
     def restore(self, saved: dict) -> None:
@@ -430,6 +479,10 @@ class DriftEnv(gym.Env):
                 raise ValueError('Invalid saved segment timing')
         if data['segment_seconds'] is not None and data['segment_seconds'] > data['elapsed'] + 1e-9:
             raise ValueError('Invalid saved finish time')
+        entry = data.get('entry_index')
+        if entry is not None and (self.track is None or isinstance(entry, bool) or not isinstance(entry, int)
+                                  or not 0 <= entry < len(self.track.entries)):
+            raise ValueError('Invalid saved corner-track entry')
         # All Python-side data is checked before the native atomic restore.
         self.sim.restore(data['state'])
         self.state = self.sim.snapshot()
@@ -442,6 +495,7 @@ class DriftEnv(gym.Env):
         self._done, self._stage_limit = data['done'], data['stage_limit']
         self.reward_components, self.reward_totals = data['reward_components'], data['reward_totals']
         self.corner_gather_paid = paid
+        self.entry_index = entry
         self.segment_goal, self.segment_seconds, self.finish_speed_kmh = goal, data['segment_seconds'], data['finish_speed_kmh']
         self.np_random = rng
 

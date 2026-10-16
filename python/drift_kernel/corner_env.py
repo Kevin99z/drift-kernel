@@ -66,18 +66,21 @@ class CountersteerControl:
     def available_ticks(self,state):
         if self.active or not self.mature(state):return 0
         turn=self.drift_turn(state);angle=-turn*math.degrees(slip_angle(state))
-        speed=math.hypot(state['velocity']['x'],state['velocity']['z'])
-        if not 8<=angle<=55 or not 45<=speed<=80 or abs(math.degrees(state['yawRate']))>90:return 0
+        speed=math.hypot(state['velocity']['x'],state['velocity']['z']);yaw=turn*math.degrees(state['yawRate'])
+        bounds=self.skill.availability
+        if not (bounds['slip_degrees'][0]<=angle<=bounds['slip_degrees'][1] and bounds['speed_mps'][0]<=speed<=bounds['speed_mps'][1]
+                and bounds['relative_yaw_degrees'][0]<=yaw<=bounds['relative_yaw_degrees'][1]):return 0
         ticks=self.skill.ticks(state,turn,self.params)
+        if not self.skill.requires_nitro:return ticks
         # The skill's uninterrupted-nitro assumption must be true without gifting clocks/bottles.
-        return ticks if state['boostRemaining']>=(ticks+30+1)/60 else 0
+        return ticks if state['boostRemaining']>=(ticks+self.skill.neutral_ticks+1)/60 else 0
 
     def command(self,state,requested):
         action=list(requested)
         if not self.active and self.return_attempt(state,action):
             ticks=self.available_ticks(state)
             if ticks:
-                self.hold_left=ticks;self.neutral_left=30;self.turn=self.drift_turn(state)
+                self.hold_left=ticks;self.neutral_left=self.skill.neutral_ticks;self.turn=self.drift_turn(state)
                 self.duration_ticks=ticks;self.current_return_ticks=0;self.calls+=1
                 self.starts.append({'state':copy.deepcopy(state),'turn':self.turn,'hold_ticks':ticks})
             else:
@@ -106,9 +109,10 @@ class CountersteerControl:
             x=saved[name]
             if isinstance(x,bool) or not isinstance(x,int) or (name=='turn' and x not in (-1,0,1)) or (name!='turn' and not 0<=x<=100000):
                 raise ValueError('Invalid controller counter')
-        if saved['hold_left']>90 or saved['neutral_left']>30 or saved['duration_ticks']>90:
+        hold,neutral=self.skill.max_hold_ticks,self.skill.neutral_ticks
+        if saved['hold_left']>hold or saved['neutral_left']>neutral or saved['duration_ticks']>hold:
             raise ValueError('Invalid controller timing')
-        if (saved['hold_left'] and saved['neutral_left']!=30) or (saved['hold_left']+saved['neutral_left']>0 and saved['turn']==0):
+        if (saved['hold_left'] and saved['neutral_left']!=neutral) or (saved['hold_left']+saved['neutral_left']>0 and saved['turn']==0):
             raise ValueError('Inconsistent controller timing')
         if saved['completed']>saved['calls'] or not isinstance(saved['starts'],list) or len(saved['starts'])!=saved['calls']:
             raise ValueError('Invalid controller history')
@@ -144,12 +148,12 @@ def race_aggregate(rows):
 class FrozenCornerEnv(gym.Env):
     metadata={'render_modes':[]}
     def __init__(self,config,skill,require_exit=True,record=False,diagnostics=False,reward_preset='gather',milestones=False,
-                 objective='countersteer_exit'):
+                 objective='countersteer_exit',track=None):
         super().__init__();require_orbit(config)
         if objective not in OBJECTIVES:raise ValueError('Unknown corner objective')
         if skill.manifest['config_hash']!=configuration_hash({**config,'dt':1/60}):raise ValueError('Skill configuration mismatch')
         self.objective=objective;require_exit=bool(require_exit) and objective=='countersteer_exit'
-        self.base=_TickEnv(config,stage='right_angle',decision_hz=60,reward_preset=reward_preset)
+        self.base=_TickEnv(config,stage='right_angle',decision_hz=60,reward_preset=reward_preset,track=track);self.track=track
         self.base.sim=_TelemetrySimulation(self.base.sim)
         self.config=self.base.config;self.course=self.base.course;self.skill=skill
         self.controller=CountersteerControl(skill,self.config['parameters'])
@@ -206,7 +210,7 @@ class FrozenCornerEnv(gym.Env):
         return self._observation(),self.last_info
 
     def _observation(self):
-        extra=[self.controller.hold_left/90,self.controller.neutral_left/30,
+        extra=[self.controller.hold_left/self.skill.max_hold_ticks,self.controller.neutral_left/self.skill.neutral_ticks,
                float(self.controller.available_ticks(self.state)>0),float(self.qualified_exits>0),
                float(self.drag_seen),float(self.require_exit)]
         return np.concatenate((self.base._observation(),np.asarray(extra,np.float32)))

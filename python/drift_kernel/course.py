@@ -78,6 +78,65 @@ class Course:
     _lengths: np.ndarray = field(repr=False)
     _triangles: tuple[float, ...] = field(repr=False)
     _floor_count: int = field(repr=False)
+    _corners: tuple[tuple[float, float], ...] | None = field(default=None, repr=False)
+
+    @classmethod
+    def from_rings(cls, centerline, inner, outer, corners, start_pose, *, gate_spacing: float = 40.0) -> Course:
+        """Variable-width closed lane from matched rings (one inner/outer point per centreline point).
+
+        ``corners`` are (arclength, signed native heading change) of right-angle bends; smooth
+        rings have no single 80-100 degree vertex, so they cannot be detected from edges.
+        ``half_width`` is the widest half-lane, a conservative bound for route-jump and gate checks.
+        Floor normals face up and wall normals face the lane for either loop direction.
+        """
+        centerline, inner, outer = (np.asarray(a, dtype=float) for a in (centerline, inner, outer))
+        if centerline.ndim != 2 or centerline.shape[1] != 2 or len(centerline) < 8 or inner.shape != centerline.shape or outer.shape != centerline.shape:
+            raise ValueError('Rings must match the centreline shape')
+        if not all(np.isfinite(a).all() for a in (centerline, inner, outer)):
+            raise ValueError('Ring coordinates must be finite')
+        edges = np.roll(centerline, -1, axis=0) - centerline
+        lengths = np.linalg.norm(edges, axis=1)
+        if lengths.min() <= 1e-6 or lengths.max() > 4.0 + 1e-6:
+            raise ValueError('Centreline edges must be between 0 and 4m')
+        for ring in (inner, outer):
+            if np.linalg.norm(np.roll(ring, -1, axis=0) - ring, axis=1).min() <= 1e-6:
+                raise ValueError('Rings must not repeat points')
+        cumulative = np.concatenate(([0.0], np.cumsum(lengths)))
+        length = float(cumulative[-1])
+        corners = tuple((float(s) % length, float(turn)) for s, turn in corners)
+        if not corners or not all(math.isfinite(t) and math.radians(60) <= abs(t) <= math.radians(120) for _, t in corners):
+            raise ValueError('Corners need finite 60-120 degree heading changes')
+        triangles = []
+
+        def vertex(point, height=0.0):
+            return (float(point[0]), height, float(point[1]))
+
+        def triangle(a, b, c, facing=None):
+            # Native vertices are (x, y, z); orient so the normal faces up (floor) or towards ``facing`` (walls).
+            ab = np.subtract(b, a); ac = np.subtract(c, a); normal = np.cross(ab, ac)
+            flip = normal[1] < 0 if facing is None else np.dot(normal[[0, 2]], facing) < 0
+            triangles.extend((*a, *(c if flip else b), *(b if flip else c)))
+
+        for i in range(len(centerline)):
+            j = (i + 1) % len(centerline)
+            a, b, c, d = vertex(inner[i]), vertex(inner[j]), vertex(outer[j]), vertex(outer[i])
+            triangle(a, b, c)
+            triangle(a, c, d)
+        floor_count = len(triangles)
+        for ring in (inner, outer):
+            for i in range(len(ring)):
+                j = (i + 1) % len(ring)
+                lane = (centerline[i] + centerline[j]) / 2 - (ring[i] + ring[j]) / 2
+                a, b = vertex(ring[i]), vertex(ring[j])
+                top_a, top_b = vertex(ring[i], 5.0), vertex(ring[j], 5.0)
+                triangle(a, b, top_b, lane)
+                triangle(a, top_b, top_a, lane)
+        half_width = float(max(np.linalg.norm(inner - centerline, axis=1).max(), np.linalg.norm(outer - centerline, axis=1).max()))
+        gate_count = max(1, math.ceil(length / gate_spacing))
+        x, z, heading = (float(v) for v in start_pose)
+        return cls(_readonly(centerline), _readonly(inner), _readonly(outer), length, half_width,
+                   _readonly(np.arange(gate_count) * length / gate_count), (x, z, heading), _readonly(cumulative),
+                   _readonly(edges), _readonly(lengths), tuple(triangles), floor_count, corners)
 
     @classmethod
     def canal_rectangle(cls, *, width: float = 36.0) -> Course:
@@ -174,6 +233,8 @@ class Course:
     @cached_property
     def right_angle_corners(self) -> tuple[tuple[float, float], ...]:
         """Arclength/native signed heading change at geometric 80–100° corners."""
+        if self._corners is not None:
+            return self._corners
         headings = np.arctan2(self._edges[:, 0], self._edges[:, 1])
         changes = headings - np.roll(headings, 1)
         turns = np.arctan2(np.sin(changes), np.cos(changes))
