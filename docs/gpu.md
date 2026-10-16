@@ -52,9 +52,11 @@ The CPU backend draws reset jitter from per-environment Gymnasium generators, ex
    - coverage: about 5,800 skill inferences, 93 countersteer calls, 36 qualified exits, 108 exit-value continuations, 40 exit-constraint failures, segment completions and time limits.
 
    Escape, route-jump and lap endings are ported but did not occur in these runs. Throughput (single thread, `nice 19`, on a loaded machine): the Python env ran about 1,110 decisions/s and the batch about 24,300 decisions/s (≈73k physics ticks/s, ≈22×). Float on the CPU is no faster.
-3. **CUDA (not executed; no GPU or nvcc here).** Clang's CUDA frontend compiles `cuda/batch_kernels.cu` for sm_89 (host and device passes, `-Wdouble-promotion` clean, using `cuda/clang_syntax_stub.h`). Device LLVM IR for all 7 kernels contains zero double-precision operations. `bindings/python/batch_cuda_module.cpp` compiles with the host compiler. Apple clang has no NVPTX backend, so registers, stack and spills are first visible through `ptxas -v` in the 4090 build log.
+3. **CUDA (not executed; no GPU or nvcc here).** Clang's CUDA frontend compiles `cuda/batch_kernels.cu` for sm_89 (host and device passes, `-Wdouble-promotion` clean, using `cuda/clang_syntax_stub.h`). Device LLVM IR for all 7 kernels uses FP32 for physics; since the clock change it contains 140 FP64 add/compare instructions (the time clocks) next to about 2,400 FP32 ones, and no double-precision transcendentals. `bindings/python/batch_cuda_module.cpp` compiles with the host compiler. Apple clang has no NVPTX backend, so registers, stack and spills are first visible through `ptxas -v` in the 4090 build log.
 
 ## Float vs double (CPU float build, local)
+
+### Float clocks (first build)
 
 `scripts/gpu/compare.py`, `scripts/gpu/first_divergence.py`, non-test seeds 58000+; aggregates in `docs/evidence/gpu-float-divergence.json`.
 
@@ -73,10 +75,45 @@ The CPU backend draws reset jitter from per-environment Gymnasium generators, ex
   KS p-values: finish speed 9e-19, equivalent seconds 2e-7, segment time 0.014, collisions 0.30.
 - **Mechanism:** in all 64 checkpoint episodes the first discrete difference is the drift trigger ending one tick earlier in float. `triggerDuration` is the float32 constant 0.2f (12 ticks + 1.8e-7 s). Twelve accumulated `1/60` steps give 0.19999999999999998 in double (the trigger ends at tick 13) but exactly 0.2f in float (it ends at tick 12). `minDriftDuration` (0.3f) and the 0.5 s protection window sit on the same kind of boundary. A precise `foldedAngle` (atan2 form) changed nothing measurable.
 
-Float training therefore sees systematically shorter trigger/protection windows than the double judge. A float32 original engine would probably make the float tick choice too, but evaluation is in double. Options (not implemented; they change float semantics):
+### Double clocks (current build)
 
-- keep elapsed-time clocks as integer ticks or double in float builds;
-- fine-tune or select in double after GPU training.
+Time clocks (`driftTime`, `totalDriftTime`, `nitroDriftTime`, `nitroDirectionTime`, `nitroFullTime`, `steerTime`, `timeSinceDriftEnd`, `postDriftDragTime`, `airTime`, `smallBoostReadyAge`, `smallBoostReleaseAge`), countdowns (`boostRemaining`, `startBoostRemaining`, `smallBoostRemaining`, `smallBoostReadyRemaining`, `smallBoostDoubleDelay`), the durations they are compared with (`ParamsT::time`), `dt` and the environment's `elapsed`/segment time are `Time` = double in every build. Physics stays `R`.
+
+Integer ticks were rejected. The judge's semantics are repeated double additions starting from whatever the state holds: restored entry or snapshot values, `1e6` defaults, and countdowns from non-tick durations such as `boostDuration` 3.595 s. A tick table would reproduce only clocks started at exactly zero. Double clocks are the judge's own arithmetic, so threshold ticks match by construction. On the GPU this adds about 140 FP64 add/compare instructions per tick. The double build is unchanged (45/45 capture groups bit-identical).
+
+| Study (seeds as before) | Float clocks | Double clocks |
+|---|---|---|
+| Checkpoint, first discrete divergence (64 episodes) | 64/64, trigger one tick early | 0/64 within 200 decisions |
+| Checkpoint outcomes, 512 episodes: finish speed | 275.6 vs 267.4 km/h (KS p 9e-19) | 275.57 vs 275.59 km/h (KS p 1.0) |
+| equivalent seconds | 11.720 vs 11.813 (p 2e-7) | 11.7198 vs 11.7197 (p 1.0) |
+| segment time | 3.910 vs 3.953 s (p 0.014) | 3.9099 vs 3.9099 s (p 1.0) |
+| collisions / episode | 0.24 vs 0.41 (p 0.30) | 0.242 vs 0.242 (p 1.0) |
+| Replay anchors, pose error at 3 s (median / max) | 1.6 m / 2.7 m | 0.47 mm / 1.9 mm; 30/30 same ending, Δ segment ≤ 35 µs |
+| Random controls, pose error at 15 s (median / p90) | 59 m / 224 m | 0.75 mm / 0.24 m |
+| Throttle only, 15 s max | 2.8 mm | 2.8 mm |
+
+Residual: under random controls 8 of 64 episodes still part ways within 400 decisions (11% exceed 1 m by about 14 s). In half of them the first discrete difference is the ground-contact count, at low speed (5–15 m/s, wall scraping) with poses still 0.3–3 mm apart. The others are drift-state flips after earlier continuous drift. The next source is therefore ray/contact tolerances near triangle edges (absolute epsilons such as 1e-6–1e-7 that are below float spacing at track coordinates). It is not fixed; the checkpoint never reaches it.
+
+## Training with the batched environment
+
+`train_corner` takes `--vec-env batch` (default `dummy` keeps the Python `DummyVecEnv`). `BatchCornerVecEnv` mirrors `DummyVecEnv([Monitor(FrozenCornerEnv)])`: float32 rewards, `TimeLimit.truncated`, `terminal_observation`, Monitor `episode`, seeded first reset and unseeded auto-resets, and `env_method('set_required_exit')`. Full infos are built only for finished episodes. Validation, evaluation, warm starts and critic refits keep the Python environment. `--batch-precision float32` trains on the CPU float reference; `--skill-inference` selects torch (default), exact or numpy.
+
+- Step parity against `DummyVecEnv` (`scripts/parity/vec_env_parity.py`) found no difference in 28,000 env steps and 147 episodes (36 truncated, 107 successful). It covered race and countersteer-exit objectives, random and checkpoint controls, auto-reset boundaries and the constrained-phase switch. Batched torch skill inference chose the same duration as the exact actor in 8,172/8,172 queries.
+- A 32,768-step `train_corner` smoke run (4 envs, 1 thread) produced bit-identical final policy weights with either vector environment. SB3 reported 3,355 vs 783 env-steps/s.
+- `scripts/gpu/train_profile.py` (PPO with train_corner's hyperparameters):
+
+| Vector env | env-steps/s | environment share of wall time |
+|---|---|---|
+| Python DummyVecEnv, 4 envs | 818 | 78% |
+| batch, 4 envs | 4,081 (5.0×) | 18% |
+| batch, 32 envs | 8,086 (9.9×) | 32% |
+| batch, 32 envs, float32 | 6,864 | 34% |
+
+Policy inference, PPO updates and SB3 bookkeeping now dominate the wall time.
+
+```sh
+.venv/bin/python -m drift_kernel.train_corner <usual arguments> --vec-env batch [--envs 32] [--batch-precision float64]
+```
 
 ## Running on the RTX 4090
 
@@ -97,6 +134,7 @@ Expect GPU float vs CPU float to diverge like float vs double, but with outcome 
 
 ## Risks
 
+- **Residual float divergence.** Contact/ray tolerances near triangle edges (see above) still split some random-control trajectories after seconds.
 - **Transcendentals.** CUDA `sinf`/`cosf`/`acosf`/`expf` (2 ulp), `atan2f`/`hypotf`/`norm3df` (3 ulp) differ from host libm. Divergence then grows through the same discrete transitions.
 - **Warp divergence.** The drift and boost state machine branches per environment. Wall contact has variable sweep passes, substeps and candidate counts. Resets and the exit continuation are separate kernels, but long continuations still add up to about 600 sequential ticks of latency per decision in which any environment finishes a race.
 - **Memory.** Slots are 792 B (AoS loads are uncoalesced; benchmark the interleaved layout). Clang's device IR shows several KB of per-thread stack: whole-`State` copies in `step` and 1.4 KB of sweep buffers. `ParamsT<float>` is 17 KB of curve tables in global memory with divergent key lookups.
