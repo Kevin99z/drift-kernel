@@ -94,6 +94,29 @@ class ActionWiringTests(unittest.TestCase):
         env.close()
 
 class EnvironmentRegressionTests(unittest.TestCase):
+    def test_outer_corner_start_keeps_the_same_fraction_of_calibrated_lane(self):
+        env=DriftEnv(synthetic_config(),stage='right_angle');self.addCleanup(env.close)
+        env.reset(seed=0,options={'randomize':False,'corner_index':0})
+        self.assertAlmostEqual(env.projection.lateral,.4*env.course.half_width)
+
+    def test_calibrated_lane_uses_its_actual_walls_and_rejects_old_course_snapshots(self):
+        import math
+        from drift_kernel.course import Course
+        env=DriftEnv(synthetic_config(),stage='full')
+        old=DriftEnv(synthetic_config(),course=Course.canal_rectangle(width=20.),stage='full')
+        self.addCleanup(env.close);self.addCleanup(old.close)
+        env.reset(seed=0);old.reset(seed=0)
+        with self.assertRaises(ValueError):env.restore(old.snapshot())
+        saved=env.snapshot()
+        saved['state'].update(position={'x':166.,'z':0.},velocity={'x':30.,'z':0.},
+            heading=math.pi/2,startBoostRemaining=0.,boostRemaining=0.)
+        saved['state'].pop('groundContact',None)
+        saved['projection']=vars(env.course.project(166.,0.));env.restore(saved)
+        for _ in range(20):
+            _,_,term,trunc,info=env.step([1,0,0,0,0])
+            self.assertFalse(term or trunc,info)
+            self.assertLess(env.state['position']['x'],168.)
+
     def test_both_sharp_inside_lines_remain_legal(self):
         for x, z, vx, vz, heading in ((143.05, 243., -10., 10., -np.pi/4),
                                      (-143.05, -243., 10., -10., 3*np.pi/4)):

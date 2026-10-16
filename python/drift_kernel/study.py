@@ -117,7 +117,7 @@ def evaluate_checkpoint(checkpoint, config, seeds, output, randomize=True, deter
                 'aggregate':aggregate_trials(rows,env._stage_limit),'trials':rows}
         output=Path(output);output.mkdir(parents=True,exist_ok=True)
         (output/'report.json').write_text(json.dumps(report,indent=2))
-        save_replay(output/'replay.html',env.course,first_frames,{'stage':'right_angle','evaluation':report['aggregate']})
+        save_replay(output/'replay.html',env.course,first_frames,{'stage':'right_angle','evaluation':report['aggregate']},collider=env.config['collider'])
         return report
     finally:
         env.close()

@@ -41,7 +41,7 @@ def main():
         if terminated or truncated:
             break
     summary = {'driver': 'scripted diagnostic, not PPO', **info}
-    save_replay(args.output / 'replay.html', env.course, frames, summary)
+    save_replay(args.output / 'replay.html', env.course, frames, summary,collider=env.config['collider'])
     print(json.dumps(summary, indent=2))
     env.close()
 

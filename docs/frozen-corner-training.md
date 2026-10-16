@@ -60,6 +60,8 @@ The local `orbit-countersteer-v1/actor.npz` SHA256 is `3bbe1606f181940e135f6e677
 
 ## Current pilot result
 
+These pilots used the historical 20m authored lane. The default is now calibrated to 36m; current loaders reject these old whole-corner checkpoints. Their results below remain historical. The standalone frozen countersteer actor remains compatible and unchanged. See [scale calibration](evidence/canal-scale-calibration.json).
+
 Two fresh PPO seeds each ran 131,072 loose-exit warmup steps plus 131,072 constrained steps with the existing `dense` preset. The immutable actor checksum was identical before and after both runs. The 85 Python tests, 2 CTest cases and 8,074-step TypeScript/Python differential check pass.
 
 | Driving seed | Constrained training episodes | Qualified full-task completions during stochastic training | Held-out completion | Mean failure-capped time |

@@ -77,7 +77,7 @@ def evaluate(model, config, stage, episodes, seed, output, reward_preset='gather
     summary = {'stage': stage, 'episodes': episodes,
                'success_rate': sum(r['is_success'] for r in results) / max(1, episodes),
                'formal_full_lap_evaluation': stage == 'full', 'results': results}
-    save_replay(output / 'replay.html', env.course, first_frames, summary)
+    save_replay(output / 'replay.html', env.course, first_frames, summary,collider=env.config['collider'])
     env.close()
     return summary
 

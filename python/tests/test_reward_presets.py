@@ -10,9 +10,9 @@ class RewardPresetTests(unittest.TestCase):
     def test_dense_line_feedback_does_not_require_successful_drag_drift(self):
         from drift_kernel.rewards import exploration_bonuses
         c = Course.canal_rectangle()
-        s = {'position': {'x': 145., 'z': 240.}, 'velocity': {'x': 0., 'z': 30.},
+        s = {'position': {'x': 141., 'z': 240.}, 'velocity': {'x': 0., 'z': 30.},
              'heading': 0., 'grounded': True, 'phase': 'grip', 'driftTime': 0., 'forceSlip': False}
-        p = c.project(145., 240.)
+        p = c.project(141., 240.)
         self.assertEqual(exploration_bonuses('gather', c, p, s, 1., 1., .5, 10., False, .12), (0., 0.))
         line, drift = exploration_bonuses('dense', c, p, s, 1., 1., .5, 10., False, .12)
         self.assertAlmostEqual(line, .025)
@@ -23,9 +23,9 @@ class RewardPresetTests(unittest.TestCase):
     def test_real_drift_gets_a_gradient_before_the_strict_target_is_met(self):
         from drift_kernel.rewards import exploration_bonuses
         c = Course.canal_rectangle()
-        s = {'position': {'x': 145., 'z': 240.}, 'velocity': {'x': 0., 'z': 30.},
+        s = {'position': {'x': 141., 'z': 240.}, 'velocity': {'x': 0., 'z': 30.},
              'heading': -math.radians(40), 'grounded': True, 'phase': 'held', 'driftTime': .2, 'forceSlip': False}
-        p = c.project(145.,240.)
+        p = c.project(141.,240.)
         held = exploration_bonuses('dense',c,p,s,1.,1.,.5,10.,False,.12)[1]
         self.assertGreater(held, 0.)
         s.update(phase='released',forceSlip=True,driftTime=1.)
@@ -42,7 +42,7 @@ class RewardPresetTests(unittest.TestCase):
     def test_wall_proximity_cost_uses_rotated_original_box_and_elapsed_time(self):
         from drift_kernel.rewards import wall_proximity_cost
         c=Course.canal_rectangle();cfg=synthetic_config()
-        s={'position':{'x':159.,'z':0.},'heading':0.,'grounded':True}
+        s={'position':{'x':167.,'z':0.},'heading':0.,'grounded':True}
         self.assertEqual(wall_proximity_cost('dense',c,s,cfg['collider'],.1),0.)
         self.assertAlmostEqual(wall_proximity_cost('dense_wall',c,s,cfg['collider'],.1),-1/15)
         s['heading']=math.pi/2

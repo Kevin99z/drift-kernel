@@ -34,7 +34,7 @@ def main():
         result = {'exercise': fixture['name'], 'driver': 'recorded digital input exercise, not PPO',
                   'small_boost_used': state['smallBoostUsed'], 'nitro_collected': state['nitroCollected'],
                   'escaped_track': escaped, 'passed': state['smallBoostUsed'] == 2 and not escaped}
-        save_replay(args.output / ('manual.html' if fixture['name'].startswith('two') else 'automatic.html'), course, frames, result)
+        save_replay(args.output / ('manual.html' if fixture['name'].startswith('two') else 'automatic.html'), course, frames, result,collider=config['collider'])
         results.append(result)
     if len(results) != 2 or not all(r['passed'] for r in results):
         raise RuntimeError(f'Boost-on-course validation failed: {results}')

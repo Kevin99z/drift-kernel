@@ -14,7 +14,7 @@ class RewardTests(unittest.TestCase):
         cls.course = Course.canal_rectangle()
 
     def state(self, **updates):
-        state = {'position': {'x': 145., 'z': 240.}, 'heading': -math.radians(8.875494),
+        state = {'position': {'x': 141., 'z': 240.}, 'heading': -math.radians(8.875494),
                  'velocity': {'x': 0., 'z': 30.}, 'phase': 'released',
                  'grounded': True, 'forceSlip': True, 'driftTime': 1., 'yawRate': -.4, 'boostRemaining': 0.,
                  'nitroStock': 0., 'startBoostRemaining': 0., 'smallBoostRemaining': 0.}
@@ -46,15 +46,15 @@ class RewardTests(unittest.TestCase):
         self.assertEqual(self.bonus(self.state(heading=-math.radians(45))), 0.)
         self.assertEqual(self.bonus(self.state(heading=0.)), 0.)
         self.assertEqual(self.bonus(self.state(position={'x': 155., 'z': 240.})), 0.)
-        self.assertGreater(best, self.bonus(self.state(position={'x': 141., 'z': 240.})))
+        self.assertGreater(best, self.bonus(self.state(position={'x': 137., 'z': 240.})))
 
     def test_out_in_out_rewards_outer_entry_and_exit_but_inside_apex(self):
-        entry = self.state(position={'x': 155., 'z': 215.})
-        exit = self.state(position={'x': 115., 'z': 255.}, heading=-math.pi/2-math.radians(8.875494), velocity={'x': -30., 'z': 0.})
+        entry = self.state(position={'x': 159., 'z': 215.})
+        exit = self.state(position={'x': 115., 'z': 259.}, heading=-math.pi/2-math.radians(8.875494), velocity={'x': -30., 'z': 0.})
         self.assertAlmostEqual(self.bonus(entry), .02)
         self.assertAlmostEqual(self.bonus(exit), .02)
-        self.assertEqual(self.bonus(self.state(position={'x': 145., 'z': 215.})), 0.)
-        self.assertEqual(self.bonus(self.state(position={'x': 115., 'z': 245.}, heading=-math.pi/2-math.radians(8.875494), velocity={'x': -30., 'z': 0.})), 0.)
+        self.assertEqual(self.bonus(self.state(position={'x': 141., 'z': 215.})), 0.)
+        self.assertEqual(self.bonus(self.state(position={'x': 115., 'z': 241.}, heading=-math.pi/2-math.radians(8.875494), velocity={'x': -30., 'z': 0.})), 0.)
         self.assertEqual(self.bonus(self.state(position={'x': 155., 'z': 240.})), 0.)
 
     def test_sustain_bound_uses_normalized_native_ratio_and_conditional_exit_angle(self):
@@ -98,7 +98,7 @@ class RewardTests(unittest.TestCase):
 
     def test_identifies_both_sharp_bends_and_rewards_second_bend(self):
         self.assertEqual(len(self.course.right_angle_corners), 2)
-        state = self.state(position={'x': -145., 'z': -240.},
+        state = self.state(position={'x': -141., 'z': -240.},
                            heading=math.pi-math.radians(8.875494), velocity={'x': 0., 'z': -30.})
         self.assertAlmostEqual(self.bonus(state), .02)
 
@@ -141,13 +141,13 @@ class RewardIntegrationTests(unittest.TestCase):
         self.addCleanup(env.close)
         env.reset(seed=0)
         saved = env.snapshot()
-        saved['state'].update(position={'x': 145., 'z': 240.}, heading=-math.radians(8.875494),
+        saved['state'].update(position={'x': 141., 'z': 240.}, heading=-math.radians(8.875494),
                               velocity={'x': 0., 'z': 30.}, phase='released', forceSlip=True,
                               previousDrift=False, driftTime=1., totalDriftTime=1.,
                               previousSideSlip=8., previousVelocityRatio=8., yawRate=-.4,
                               startBoostRemaining=0.)
         saved['state'].pop('groundContact', None)
-        saved['projection'] = vars(env.course.project(145., 240.))
+        saved['projection'] = vars(env.course.project(141., 240.))
         env.restore(saved)
         _, reward, terminated, _, info = env.step([1, 0, 0, 0, 0])
         self.assertFalse(terminated, info)
@@ -164,8 +164,8 @@ class RightAngleCurriculumTests(unittest.TestCase):
             _, info = env.reset(seed=2, options={'randomize': randomize})
             self.assertEqual(env.state['nitroStock'], 1.)
             self.assertEqual(env.state['startBoostRemaining'], 0.)
-            self.assertGreaterEqual(env.projection.lateral, 3.5)
-            self.assertLessEqual(env.projection.lateral, 4.5)
+            self.assertGreaterEqual(env.projection.lateral, .4*env.course.half_width-.5)
+            self.assertLessEqual(env.projection.lateral, .4*env.course.half_width+.5)
             distance = min((s-env.projection.s) % env.course.length for s, _ in env.course.right_angle_corners)
             self.assertGreater(distance, 45.)
             self.assertLess(distance, 80.)

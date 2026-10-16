@@ -24,7 +24,7 @@ DriftKernel is a standalone C++17 static-world, three-dimensional arcade vehicle
 - `python/drift_kernel/train_corner.py`: whole-corner warmup, constrained PPO, validation-time model selection and separate held-out evaluation.
 - `python/drift_kernel/audit_countersteer.py`: exhaustive duration comparisons from reached native states, retaining actual boost clocks.
 - `python/drift_kernel/study.py`: paired start/finish timing, failed-episode penalties, native drift-input diagnostics and controlled action sampling.
-- `python/drift_kernel/replay.py`: standalone top-down native-state replay.
+- `python/drift_kernel/replay.py`: standalone native-state replay with actual collider/road metre scale and follow/overview zoom.
 - `python/tests/`: native, geometry, environment and optional private TS parity tests.
 - `tests/`: synthetic native C++ tests without third-party game data.
 - `docs/`: design, plan and validation boundaries.
@@ -61,6 +61,8 @@ The Node debugging API's complete per-step state/telemetry output. Trace seriali
 
 ### Curriculum
 Episode-boundary tasks: 60m straight, 180m rounded-corner segment, 250m fixed-start targeted right angle, then a full ordered-gate lap. Its fixed finish is 180m beyond the corner, so randomized starts cover 235–250m. The right-angle exercise warm-starts with one training-only bottle; formal full laps retain a zero-bottle legal start. The first stage masks boost/brake/drift actions; later stages expose all controls. Saved scheduler state preserves the success window across training sessions.
+
+The authored planar road is 36m wide, calibrated to the median original canal route span; the start straight reference is 40m. This remains a simplified constant-width layout. Recorded vehicle and road dimensions share world metres in replay. The earlier 20m geometry is available explicitly for historical checks, and its PPO results are not directly comparable with the calibrated course.
 
 ### Small-angle drag drift
 The car remains in native released-drift state after the protection period. The normalized velocity-ratio cutoff is independent of speed; a lower conditional exit-angle branch also depends on steering, yaw and prior slip. Reward favors a small safety margin above the necessary bound and an outer-entry/inner-apex/outer-exit line; time without nitro incurs a separate cost.

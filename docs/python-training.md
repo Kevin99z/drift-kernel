@@ -1,6 +1,8 @@
 # Python curriculum/PPO training
 
-This framework uses the same three-dimensional C++ core already checked against the TypeScript reference. Python owns observations, time-attack progress, rewards and curriculum; it does not reimplement vehicle forces. The first course is authored planar geometry inspired by a canal overhead layout: 300×500m rectangular centerline, 20m lane, two sharp and two 32m rounded corners, approximately 1572.47m long. Inner and outer walls are real layer-14 collision triangles. Out-of-course states terminate as failures; there is no position clamp or teleport to keep an agent on the road.
+This framework uses the same three-dimensional C++ core already checked against the TypeScript reference. Python owns observations, time-attack progress, rewards and curriculum; it does not reimplement vehicle forces. The first course is authored planar geometry inspired by a canal overhead layout: 300×500m rectangular centerline, a calibrated 36m lane, two sharp and two 32m rounded corners, approximately 1572.47m long. Inner and outer walls are real layer-14 collision triangles. Out-of-course states terminate as failures; there is no position clamp or teleport to keep an agent on the road.
+
+The 36m width is the median horizontal span of 96 original canal route cross-sections; the start straight spans 40m. This is a representative constant width, not a reconstruction of every variable-width road segment. The prior authored lane was 20m. `Course.canal_rectangle(width=20.)` explicitly reproduces that historical geometry. See [calibration evidence](evidence/canal-scale-calibration.json). Vehicle dimensions and native dynamics are unchanged.
 
 ## Install and build
 
@@ -108,6 +110,12 @@ The next subskill is trained separately: [Orbit countersteer duration](counterst
 ## Replays and diagnostics
 
 Every run saves `ppo.zip`, compatible `ppo.json`, `summary.json`, `replay.json` and standalone `replay.html`. The HTML displays recorded C++ states with play/pause, scrub, playback speed, phase, nitrogen and small-boost telemetry. Displayed controls are the effective curriculum-filtered actions; JSON also retains requested policy actions. It is a replay viewer, not a browser/WASM implementation of the kernel.
+
+Vehicle rectangles now use the replay's actual native collider width/length in metres, with exactly the same scale as road geometry. The former fixed 10×18 pixel marker exaggerated the car at full-map scale. Follow/Full map and 1×/4×/8×/16× zoom change the shared view transform, not physical dimensions. For original Orbit, the box is approximately 1.28×2m and 36m corresponds to 28.1 car widths. The viewer prints both dimensions and their ratio.
+
+`save_replay(..., collider=config['collider'])` requires explicit vehicle dimensions. To redraw a pre-calibration JSON file, call `render_replay(path, saved_payload, collider=original_config['collider'], road_width=20.)`; it preserves every recorded geometry array, frame and summary. Never stretch an old trajectory onto the new road. The currently opened `ppo-v2-straight` replay has been redrawn this way; its 20m geometry is retained. `.local/runs/canal-scale-check/replay.html` is a separate new 36m diagnostic.
+
+Changing the lane updates course/environment and implementation fingerprints, so old 20m PPO checkpoints and snapshots are rejected by current training loaders. Start new whole-corner training on the calibrated course; old metrics below remain historical. The frozen standalone countersteer actor still loads unchanged because its task uses an unbounded flat surface and its native/configuration fingerprint is independent of course geometry.
 
 ```sh
 # Clearly labeled scripted driver for checking the complete course geometry:

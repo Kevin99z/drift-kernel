@@ -128,7 +128,7 @@ class DriftEnv(gym.Env):
             if index < 0 or index >= len(corners):
                 raise ValueError('Invalid right-angle corner index')
             start_s = corners[index][0] - 70.
-        lateral = 4.0 if self.stage == 'right_angle' else 0.0
+        lateral = .4*self.course.half_width if self.stage == 'right_angle' else 0.0
         heading_jitter = 0.0
         if options.get('randomize', self.stage != 'full'):
             start_s += float(self.np_random.uniform(0, 15))

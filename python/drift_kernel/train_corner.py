@@ -140,7 +140,7 @@ def main():
         model,metadata=load_corner_policy(args.resume,config,skill)
         report,frames,course=evaluate(model,config,skill,range(args.evaluation_seed,args.evaluation_seed+args.episodes),metadata['selected_temperature'],True,metadata['reward_preset'])
         report['checkpoint_manifest']=metadata;(args.output/'report.json').write_text(json.dumps(report,indent=2)+'\n')
-        save_replay(args.output/'replay.html',course,frames,{'stage':'right_angle','evaluation':report['aggregate']})
+        save_replay(args.output/'replay.html',course,frames,{'stage':'right_angle','evaluation':report['aggregate']},collider=config['collider'])
         print(json.dumps(report['aggregate'],indent=2));return
     probe=FrozenCornerEnv(config,skill,reward_preset=args.reward_preset);check_env(probe,warn=True);observations=probe.observation_names;probe.close()
     vec=DummyVecEnv([lambda:Monitor(FrozenCornerEnv(config,skill,require_exit=False,reward_preset=args.reward_preset)) for _ in range(args.envs)]);vec.seed(args.seed)

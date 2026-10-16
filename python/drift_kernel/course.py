@@ -80,13 +80,21 @@ class Course:
     _floor_count: int = field(repr=False)
 
     @classmethod
-    def canal_rectangle(cls) -> Course:
-        """Build the original 300 x 500m loop, 20m wide, with 32m rounds.
+    def canal_rectangle(cls, *, width: float = 36.0) -> Course:
+        """Build the 300 x 500m loop, with a calibrated 36m lane and 32m rounds.
+
+        36m is the median horizontal span of the 96 original canal route
+        cross-sections; its start straight is 40m. This remains an authored
+        constant-width course, not the original variable-width track.
+        Explicit width=20 reproduces the previous training geometry.
 
         Maximum navigation/floor edge length is 4m. Walls are 5m tall and
         share exact base vertices with the road, including both sharp mitres.
         All road normals face up and both wall normals face the lane.
         """
+        if isinstance(width,bool) or not isinstance(width,(int,float)) or not math.isfinite(width) or not 0<width<64:
+            raise ValueError('Lane width must be finite, positive and smaller than twice the round radius')
+        half_width=width/2
         points = [np.array((0.0, -250.0))]
 
         def line(end):
@@ -114,8 +122,8 @@ class Course:
         previous_left = np.roll(left, 1, axis=0)
         # Intersection of adjacent offset lines, including exact right angles.
         mitres = (previous_left + left) / (1 + np.sum(previous_left * left, axis=1))[:, None]
-        inner = centerline + 10 * mitres
-        outer = centerline - 10 * mitres
+        inner = centerline + half_width * mitres
+        outer = centerline - half_width * mitres
         # Offset the authored corners BEFORE subdivision. Offsetting short
         # dense edges individually would backtrack the inner ring at mitres.
         dense_center, dense_inner, dense_outer = [], [], []
@@ -159,7 +167,7 @@ class Course:
                     triangle(a, top_b, top_a)
         gate_count = math.ceil(length / 40)
         return cls(_readonly(centerline), _readonly(inner), _readonly(outer),
-                   length, 10.0, _readonly(np.arange(gate_count) * length / gate_count),
+                   length, half_width, _readonly(np.arange(gate_count) * length / gate_count),
                    (0.0, -250.0, math.pi / 2), _readonly(cumulative),
                    _readonly(edges), _readonly(lengths), tuple(triangles), floor_count)
 

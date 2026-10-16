@@ -12,6 +12,15 @@ class CourseTests(unittest.TestCase):
     def setUp(self):
         self.course = Course.canal_rectangle()
 
+    def test_default_lane_matches_the_canal_reference_and_legacy_is_explicit(self):
+        self.assertEqual(self.course.half_width,18.)
+        self.assertAlmostEqual(self.course.distance_to_edges(0.,-250.)[0],18.)
+        legacy=Course.canal_rectangle(width=20.)
+        self.assertEqual(legacy.half_width,10.)
+        np.testing.assert_array_equal(legacy.centerline,self.course.centerline)
+        for width in (0.,-1.,64.,float('nan'),float('inf'),True):
+            with self.assertRaises(ValueError):Course.canal_rectangle(width=width)
+
     def test_two_sharp_corners_and_two_rounded_corners(self):
         points = self.course.centerline
         edges = np.roll(points, -1, axis=0) - points
@@ -38,10 +47,10 @@ class CourseTests(unittest.TestCase):
     def test_polygon_containment_rejects_hole_and_outside(self):
         for point in [(0, -250), (150, 0), (0, 250), (-150, 0), (-156, -256), (156, 256)]:
             self.assertTrue(self.course.contains(*point), point)
-        for point in [(0, 0), (0, -239), (0, -261), (200, 0), (154, -245)]:
+        for point in [(0, 0), (0, -231), (0, -269), (200, 0), (175, -245)]:
             self.assertFalse(self.course.contains(*point), point)
-        self.assertTrue(self.course.contains(0, -241, margin=.9))
-        self.assertFalse(self.course.contains(0, -241, margin=1.1))
+        self.assertTrue(self.course.contains(0, -233, margin=.9))
+        self.assertFalse(self.course.contains(0, -233, margin=1.1))
         self.assertFalse(self.course.contains(float('nan'), 0))
 
     def test_projections_keep_topology_and_wrap(self):
@@ -62,11 +71,11 @@ class CourseTests(unittest.TestCase):
 
     def test_distances_are_to_actual_polygon_edges(self):
         inner, outer = self.course.distance_to_edges(0, -253)
-        self.assertAlmostEqual(inner, 13)
-        self.assertAlmostEqual(outer, 7)
+        self.assertAlmostEqual(inner, self.course.half_width+3)
+        self.assertAlmostEqual(outer, self.course.half_width-3)
         inner, outer = self.course.distance_to_edges(-150, -250)
-        self.assertAlmostEqual(inner, math.sqrt(200))
-        self.assertAlmostEqual(outer, 10)
+        self.assertAlmostEqual(inner, math.sqrt(2)*self.course.half_width)
+        self.assertAlmostEqual(outer, self.course.half_width)
 
     def test_gates_reject_reverse_and_outside_crossings(self):
         c = self.course
@@ -75,7 +84,7 @@ class CourseTests(unittest.TestCase):
         self.assertLess(c.gate_s[-1], c.length)
         self.assertTrue(c.crosses_gate((-2, -250), (2, -250), 0))
         self.assertFalse(c.crosses_gate((2, -250), (-2, -250), 0))
-        self.assertFalse(c.crosses_gate((-2, -265), (2, -265), 0))
+        self.assertFalse(c.crosses_gate((-2, -280), (2, -280), 0))
         self.assertFalse(c.crosses_gate((-2, 250), (2, 250), 0))
         self.assertFalse(c.crosses_gate((-2, -250), (-1, -250), 0))
         self.assertFalse(c.crosses_gate((0, -250), (2, -250), 0))

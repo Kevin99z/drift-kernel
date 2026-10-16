@@ -1,0 +1,44 @@
+{
+  "date": "2026-10-15",
+  "measurement": "Horizontal XZ span of original canal route a/b cross-sections, not exact collision-wall clearance at every location.",
+  "source_file": "drift-lab/public/tracks/canal-race.json",
+  "source_sha256": "8a3b3edf8e06e62aa53a525e9c5fc91131c1531a5a451f24fb1637a1debe37be",
+  "source_records": 96,
+  "route_width_metres": {
+    "minimum": 27.905364990234375,
+    "p25": 33.92316436767578,
+    "median": 36.0,
+    "p75": 40.0,
+    "maximum": 121.03116921382419,
+    "start_straight": 40.0
+  },
+  "calibrated_authored_lane_metres": 36.0,
+  "previous_authored_lane_metres": 20.0,
+  "selection": "Median span is robust to broad fork/miter navigation cross-sections; constant-width planar proxy, not original canal geometry.",
+  "orbit_body_model_metres": {
+    "width": 1.2533840568520571,
+    "length": 1.9937985850976436
+  },
+  "orbit_collider_metres": {
+    "width": 1.2799999713897705,
+    "length": 2
+  },
+  "road_to_orbit_collider_width_ratio": 28.125000628642752,
+  "replay": "Vehicle and road share the same world-metre transform at every zoom; native collider dimensions are explicit per replay.",
+  "verification": {
+    "python_tests": 91,
+    "native_ctest": 2,
+    "ts_native_parity_steps": 8074,
+    "old_corner_checkpoint_rejected": true,
+    "frozen_return_actor_loads_unchanged": "3bbe1606f181940e135f6e677dfd07ac16d434daf90e9315edfbc4649d569663",
+    "scripted_diagnostic_lap_seconds": 42.68140923687414,
+    "scripted_diagnostic_collision_proxy_count": 0,
+    "scripted_diagnostic_is_success": true,
+    "right_angle_outer_start_metres": 7.2
+  },
+  "limitations": [
+    "Median route span is an approximation; original canal lane width varies.",
+    "Prior PPO scores belong to the old20m course. No new PPO competence or comparable lap-time claim.",
+    "Historical files require original collider and lane metadata to redraw; trajectories/geometry must remain unchanged."
+  ]
+}
