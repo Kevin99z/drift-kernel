@@ -113,10 +113,10 @@ __global__ void __launch_bounds__(kBlock) infoKernel(Slots slots, SharedF g, Dev
  slots.with(i, [&](Slot& e) {
   float* o = b.info + kInfoFields * i; const auto& p = *g.params;
   const float capacity = p.driftMaxGauge - p.driftGaugeMinus, carried = env::carriedTanks(e.s, capacity);
-  o[0] = e.success; o[1] = static_cast<float>(e.reason); o[2] = e.hasSegmentSeconds ? e.segmentSeconds : -1.f; o[3] = e.elapsed;
+  o[0] = e.success; o[1] = static_cast<float>(e.reason); o[2] = e.hasSegmentSeconds ? static_cast<float>(e.segmentSeconds) : -1.f; o[3] = static_cast<float>(e.elapsed);
   o[4] = e.ctrl.calls; o[5] = e.ctrl.rejected; o[6] = e.qualifiedExits; o[7] = e.s.nitroUsed; o[8] = e.s.smallBoostUsed; o[9] = e.collisions;
   o[10] = static_cast<float>(env::transitionStage(e, e.success)); o[11] = e.windowTicks;
-  o[12] = !e.success || !e.hasExitContinuation ? g.cfg.failureEquivalentSeconds : e.segmentSeconds + e.exitContinuation;
+  o[12] = !e.success || !e.hasExitContinuation ? g.cfg.failureEquivalentSeconds : static_cast<float>(e.segmentSeconds + static_cast<double>(e.exitContinuation));
   o[13] = e.hasExitContinuation ? e.exitContinuation : -1.f; o[14] = e.s.nitroCollected + carried; o[15] = e.hasFinishSpeed ? e.finishSpeedKmh : -1.f;
   o[16] = e.s.position.x; o[17] = e.s.position.z; o[18] = m::hypot(e.s.velocity.x, e.s.velocity.z); o[19] = e.s.heading;
  });

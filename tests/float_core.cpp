@@ -30,10 +30,10 @@ int main() {
  Input input; input.throttle = true;
  for (int i = 0; i < 600; i++) {
   input.steer = i > 120 && i < 200 ? 1 : 0; input.drift = i > 130 && i < 170;
-  Err e; auto r = core::step(s, input, *pf, 1.f / 60, &view, e);
+  Err e; auto r = core::step(s, input, *pf, 1. / 60, &view, e);
   assert(!e); s = r.state;
  }
- Err e; auto r = core::step(s, input, *pf, 1.f / 60, static_cast<const WorldView<float>*>(nullptr), e);
+ Err e; auto r = core::step(s, input, *pf, 1. / 60, static_cast<const WorldView<float>*>(nullptr), e);
  assert(!e && r.state.tick == 601);
  std::printf("float core: x=%.3f z=%.3f speed=%.3f\n", double(s.position.x), double(s.position.z), double(r.telemetry.speed));
 }

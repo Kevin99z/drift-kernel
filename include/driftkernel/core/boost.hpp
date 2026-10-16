@@ -11,10 +11,10 @@ template <class R> DK_HD void finishGauge(StateT<R>& s, const ParamsT<R>& p) {
  s.nitroGauge = 0; s.nitroPending = 0; s.nitroFullTime = 0;
 }
 template <class R> DK_HD void generateSmallBoost(StateT<R>& s, const ParamsT<R>& p, bool isDouble) {
- s.smallBoostReadyAge = 0; s.smallBoostReadyRemaining = p.smallBoostWindow; s.smallBoostIsDouble = isDouble;
+ s.smallBoostReadyAge = 0; s.smallBoostReadyRemaining = p.time.smallBoostWindow; s.smallBoostIsDouble = isDouble;
 }
 template <class R> DK_HD void triggerSmallBoost(StateT<R>& s, const ParamsT<R>& p) {
- const R duration = s.smallBoostIsDouble ? p.smallBoostDoubleDuration : p.smallBoostDuration;
+ const Time duration = s.smallBoostIsDouble ? p.time.smallBoostDoubleDuration : p.time.smallBoostDuration;
  if (s.startBoostRemaining >= duration) return;
  s.startBoostRemaining = 0;
  s.smallBoostChain = s.smallBoostRemaining > 0 && s.boostRemaining <= 0 ? m::fmod(s.smallBoostChain+1, R(3)) : R(0);
@@ -23,13 +23,13 @@ template <class R> DK_HD void triggerSmallBoost(StateT<R>& s, const ParamsT<R>& 
  s.smallBoostReadyRemaining = 0; s.smallBoostIsDouble = false; s.smallBoostUsed++;
  s.smallBoostNitroQueued = false;
  if (s.smallBoostDoubleCached) {
-  s.smallBoostDoubleCached = false; s.smallBoostDoubleDelay = p.smallBoostDoubleDelay;
+  s.smallBoostDoubleCached = false; s.smallBoostDoubleDelay = p.time.smallBoostDoubleDelay;
   if (s.smallBoostDoubleDelay == 0) generateSmallBoost(s, p, true);
  }
 }
-template <class R> DK_HD R startBoostDuration(const ParamsT<R>& p) {
- const R source = scalarAt(p, scalar::profile_startBoostTime)/1000;
- return p.startBoostDuration > 0 ? m::max(source, m::min(R(5.0), p.startBoostDuration)) : source;
+template <class R> DK_HD Time startBoostDuration(const ParamsT<R>& p) {
+ const Time source = p.time.startBoostTimeMs/1000;
+ return p.time.startBoostDuration > 0 ? m::max(source, m::min(Time(5.0), p.time.startBoostDuration)) : source;
 }
 template <class R> DK_HD R startBoostFactor(const ParamsT<R>& p, R step) {
  const R factor = step == 1 ? R(1) : step == 2 ? R(.95) : step == 3 ? R(.9) : m::nan<R>();
@@ -38,14 +38,14 @@ template <class R> DK_HD R startBoostFactor(const ParamsT<R>& p, R step) {
 
 template <class R> DK_HD StateT<R> requestNitro(const StateT<R>& state, bool requested, const ParamsT<R>& p) {
  StateT<R> next = state;
- if (requested && next.boostRemaining <= R(1e-9) && next.nitroStock > 0 && p.boostDuration > 0) {
-  next.nitroStock--; next.nitroUsed++; next.boostRemaining = p.boostDuration;
+ if (requested && next.boostRemaining <= Time(1e-9) && next.nitroStock > 0 && p.time.boostDuration > 0) {
+  next.nitroStock--; next.nitroUsed++; next.boostRemaining = p.time.boostDuration;
  }
  return next;
 }
 
 // Only NitroState fields are changed; all kinematics and boost opportunities remain owned by the caller.
-template <class R> DK_HD void collectNitro(StateT<R>& state, const ParamsT<R>& p, R dt, bool allowAutoGather = true) {
+template <class R> DK_HD void collectNitro(StateT<R>& state, const ParamsT<R>& p, Time dt, bool allowAutoGather = true) {
  using namespace curve;
  const R capacity = p.driftMaxGauge-p.driftGaugeMinus;
  if (!state.grounded) {
@@ -60,7 +60,7 @@ template <class R> DK_HD void collectNitro(StateT<R>& state, const ParamsT<R>& p
   state.nitroDirectionTime += dt;
   if (direction != state.nitroLastDirection) {
    if (state.nitroLastDirection != 0 && state.boostRemaining > 0
-     && state.nitroDirectionTime >= p.reverseGatherMinTime && p.reverseGatherNitro > 0) {
+     && state.nitroDirectionTime >= p.time.reverseGatherMinTime && p.reverseGatherNitro > 0) {
     state.nitroGauge += p.reverseGatherNitro; state.nitroReverseBonuses++;
    }
    state.nitroDirectionTime = 0;
@@ -81,16 +81,16 @@ template <class R> DK_HD void collectNitro(StateT<R>& state, const ParamsT<R>& p
   }
   const R subtypeFactor = state.triggerType == 2 ? R(.75) : R(1);
   const R decay = 1-curveAt(p, driftGaugeDecayCurve, angle);
-  const R ageFactor = 1+curveAt(p, driftGaugeDecayCurveByDriftTime, state.nitroDriftTime);
+  const R ageFactor = 1+curveAt(p, driftGaugeDecayCurveByDriftTime, R(state.nitroDriftTime));
   const R speedFactor = 1+curveAt(p, driftGaugeFactorBySpeedCurve, speedKmh);
   const R pressFactor = state.previousDrift && state.driftTime > triggerSeconds(state, p)
     && (state.phase == PhaseId::released || state.driftTime > protectedSeconds(state, p)) ? R(1.25) : R(1);
-  state.nitroPending += R(5.4)*dt*(R(.9)*lateral*lateral+R(.1)*forward*forward)*p.driftGaugeFactor
+  state.nitroPending += R(5.4)*R(dt)*(R(.9)*lateral*lateral+R(.1)*forward*forward)*p.driftGaugeFactor
     *angleFactor*triggerFactor*subtypeFactor*decay*ageFactor*speedFactor*pressFactor;
   state.nitroDriftTime += dt;
   if (p.autoChangeGather && state.nitroGauge+state.nitroPending >= capacity) {
    // Compare the previous accumulated age before advancing the settlement timer.
-   if (state.nitroFullTime+R(1e-9) >= R(.01)) {
+   if (state.nitroFullTime+Time(1e-9) >= Time(.01)) {
     state.nitroGauge = capacity+1; state.nitroPending = 0; state.nitroFullTime = 0;
    } else state.nitroFullTime += dt;
   } else state.nitroFullTime = 0;
@@ -101,7 +101,7 @@ template <class R> DK_HD void collectNitro(StateT<R>& state, const ParamsT<R>& p
  const R speed = m::hypot(state.velocity.x, state.velocity.z, state.verticalVelocity);
  if (allowAutoGather && state.phase == PhaseId::grip && state.boostRemaining <= 0 && state.smallBoostRemaining <= 0
    && state.startBoostRemaining <= 0 && speed > scalarAt(p, scalar::profile_normalGaugeMinSpeed)) {
-  state.nitroGauge += speed*dt*scalarAt(p, scalar::profile_normalGaugeFactor)*p.autoGatherFactor;
+  state.nitroGauge += speed*R(dt)*scalarAt(p, scalar::profile_normalGaugeFactor)*p.autoGatherFactor;
  }
  if ((state.phase == PhaseId::grip || p.autoChangeGather) && state.nitroGauge+1 >= capacity) finishGauge(state, p);
 }
@@ -115,7 +115,7 @@ template <class R> DK_HD void finishNitroSmallBoost(StateT<R>& s, const ParamsT<
 }
 
 template <class R> DK_HD void updateSmallBoost(const StateT<R>& old, StateT<R>& next, const Input& input, const ParamsT<R>& p,
-                                               const TelemetryT<R>& k, R dt) {
+                                               const TelemetryT<R>& k, Time dt) {
  const bool normal = next.grounded && next.phase == PhaseId::grip;
  next.smallBoostReleaseAge += dt;
  if ((old.previousDrift && !input.drift)
@@ -126,28 +126,28 @@ template <class R> DK_HD void updateSmallBoost(const StateT<R>& old, StateT<R>& 
  if (next.boostRemaining > 0 && next.smallBoostReadyRemaining > 0) next.smallBoostNitroQueued = true;
  if (next.smallBoostReadyRemaining > 0 && !next.smallBoostNitroQueued) {
   next.smallBoostReadyAge += dt;
-  next.smallBoostReadyRemaining = normal && next.smallBoostReadyAge > p.smallBoostWindow
-    ? R(0) : m::max(m::epsilon<R>(), p.smallBoostWindow-next.smallBoostReadyAge);
+  next.smallBoostReadyRemaining = normal && next.smallBoostReadyAge > p.time.smallBoostWindow
+    ? Time(0) : m::max(m::epsilon<Time>(), p.time.smallBoostWindow-next.smallBoostReadyAge);
   if (next.smallBoostReadyRemaining == 0) next.smallBoostIsDouble = false;
  }
  if (old.grounded && old.phase != PhaseId::grip) {
   if (velocityRatio(k) > p.smallBoostMinRatio) next.smallBoostQualified = true;
   if (next.phase == PhaseId::grip) {
-   if (next.smallBoostQualified && old.totalDriftTime >= p.smallBoostMinDriftTime
+   if (next.smallBoostQualified && old.totalDriftTime >= p.time.smallBoostMinDriftTime
        && velocityRatio(k) < p.smallBoostMinRatio) {
     const R lateral = k.sideSlip*k.speed;
     const R direction = approximatelyZero(lateral) ? R(0) : lateral > 0 ? R(-1) : R(1);
     next.smallBoostDoubleDelay = 0;
     const bool alreadySaved = next.smallBoostNitroQueued && next.smallBoostReadyRemaining > 0;
     next.smallBoostDoubleCached = alreadySaved || (direction != next.smallBoostReleaseSteer
-      && next.smallBoostReleaseAge <= p.smallBoostDoubleCheckTime+dt*R(1e-9));
+      && next.smallBoostReleaseAge <= p.time.smallBoostDoubleCheckTime+dt*Time(1e-9));
     generateSmallBoost(next, p, false);
    }
    next.smallBoostQualified = false;
   }
  } else if (old.grounded && next.phase != PhaseId::grip) next.smallBoostQualified = false;
  if (normal && next.smallBoostDoubleDelay > 0) {
-  next.smallBoostDoubleDelay = m::max(R(0.0), next.smallBoostDoubleDelay-dt);
+  next.smallBoostDoubleDelay = m::max(Time(0.0), next.smallBoostDoubleDelay-dt);
   if (next.smallBoostDoubleDelay == 0) {
    generateSmallBoost(next, p, true); next.smallBoostDoubleCached = false;
   }

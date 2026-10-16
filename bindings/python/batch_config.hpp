@@ -13,7 +13,7 @@ template <class To, class From> StateT<To> convertState(const StateT<From>& s) {
  o.position = {static_cast<To>(s.position.x), static_cast<To>(s.position.z)};
  o.velocity = {static_cast<To>(s.velocity.x), static_cast<To>(s.velocity.z)};
  o.phase = s.phase; o.triggerType = static_cast<To>(s.triggerType); o.hasTrackHeight = s.hasTrackHeight; o.hasRoll = s.hasRoll;
-#define DK_NUM(k) o.k = static_cast<To>(s.k);
+#define DK_NUM(k) o.k = static_cast<decltype(o.k)>(s.k);  // Time clocks stay double
  DK_STATE_NUMBERS(DK_NUM)
 #undef DK_NUM
 #define DK_BOOL(k) o.k = s.k;
@@ -125,7 +125,7 @@ template <class R> py::dict info(const EnvSlot<R>& e, const Shared<R>& g) {
  d["progress_metres"] = static_cast<double>(e.ledgerPosition); d["credited_metres"] = static_cast<double>(e.ledgerHigh);
  d["gates_passed"] = e.gatesPassed; d["next_gate"] = e.nextGate;
  d["lap_seconds"] = optional(e.hasLapSeconds, e.lapSeconds); d["segment_seconds"] = optional(e.hasSegmentSeconds, e.segmentSeconds);
- d["finish_speed_kmh"] = optional(e.hasFinishSpeed, e.finishSpeedKmh); d["segment_goal_metres"] = static_cast<double>(e.segmentGoal);
+ d["finish_speed_kmh"] = optional(e.hasFinishSpeed, static_cast<double>(e.finishSpeedKmh)); d["segment_goal_metres"] = static_cast<double>(e.segmentGoal);
  d["target_corner_index"] = e.targetCorner; d["entry_index"] = e.entryIndex >= 0 ? py::object(py::int_(e.entryIndex)) : py::object(py::none());
  d["collisions"] = e.collisions; d["nitro_used"] = static_cast<double>(e.s.nitroUsed); d["small_boost_used"] = static_cast<double>(e.s.smallBoostUsed);
  py::dict comp, totals;
@@ -146,10 +146,10 @@ template <class R> py::dict info(const EnvSlot<R>& e, const Shared<R>& g) {
  d["objective"] = g.cfg.objective == ObjectiveRace ? "race" : "countersteer_exit"; d["rapid_retriggers"] = e.rapidRetriggers;
  const R capacity = p.driftMaxGauge - p.driftGaugeMinus, carried = carriedTanks(e.s, capacity);
  d["nitro_gathered_bottles"] = static_cast<double>(e.s.nitroCollected + carried);
- d["exit_inventory_bottles"] = static_cast<double>(e.s.nitroStock + carried + e.s.boostRemaining / p.boostDuration);
- d["exit_continuation_seconds"] = optional(e.hasExitContinuation, e.exitContinuation);
+ d["exit_inventory_bottles"] = static_cast<double>(e.s.nitroStock + carried) + e.s.boostRemaining / p.time.boostDuration;
+ d["exit_continuation_seconds"] = optional(e.hasExitContinuation, static_cast<double>(e.exitContinuation));
  d["equivalent_seconds"] = !e.success || !e.hasExitContinuation ? static_cast<double>(g.cfg.failureEquivalentSeconds)
-                                                                : static_cast<double>(e.segmentSeconds + e.exitContinuation);
+                                                                : e.segmentSeconds + static_cast<double>(e.exitContinuation);
  d["shaping_weight"] = static_cast<double>(g.cfg.shapingWeight);
  d["countersteer_hold"] = e.ctrl.holdLeft; d["countersteer_neutral"] = e.ctrl.neutralLeft;
  return d;

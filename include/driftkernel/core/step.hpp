@@ -6,11 +6,12 @@
 namespace driftkernel {
 namespace core {
 
-template <class R> DK_HD void advanceContact(const StateT<R>& old, StateT<R>& s, R mode, R ay, R dt, const ParamsT<R>& p, bool drift) {
+template <class R> DK_HD void advanceContact(const StateT<R>& old, StateT<R>& s, R mode, R ay, Time dt, const ParamsT<R>& p, bool drift) {
+ const R rdt=R(dt);
  const auto os=sampleTerrain(old.position,mode);
- s.verticalVelocity=old.verticalVelocity+ay*dt;
+ s.verticalVelocity=old.verticalVelocity+ay*rdt;
  if(old.grounded)s.verticalVelocity=os.slopeX*s.velocity.x+os.slopeZ*s.velocity.z;
- s.height=old.height+s.verticalVelocity*dt;
+ s.height=old.height+s.verticalVelocity*rdt;
  if(mode==1){
   const R dx=s.position.x-old.position.x,dz=s.position.z-old.position.z;
   R first=m::infinity<R>(),coordinate=0;int axis=-1;V3T<R> normal{};
@@ -104,7 +105,7 @@ template <class R> DK_HD TelemetryT<R> telemetry(const StateT<R>& s, const Input
   const R af=1+curveAt(p,driftGroundResistFactorCurve,angle);
   if(s.driftTime<protectedSeconds(s,p))groundDrag=p.quadraticDrag*(input.drift&&!s.ahead?R(.800000011920929):R(.6000000238418579))*af;
   else if(returnResistance.driftReturning&&returnResistance.returnAngleDegrees>0)groundDrag=p.quadraticDrag*R(.550000011920929)*af;
- }else if(s.phase==PhaseId::grip&&s.postDriftDragTime<=R(.5))groundDrag*=curveAt(p,normalStateGroundResistFactorCurve,s.postDriftDragTime)*(1+curveAt(p,normalStateGroundResistFactorFixCurve,angle));
+ }else if(s.phase==PhaseId::grip&&s.postDriftDragTime<=Time(.5))groundDrag*=curveAt(p,normalStateGroundResistFactorCurve,R(s.postDriftDragTime))*(1+curveAt(p,normalStateGroundResistFactorFixCurve,angle));
  const R limitedAngle=m::min(m::abs(t.slipAngle),R(piValue)/2),sn=m::sin(limitedAngle);
  const R angleDrag=drifting?p.driftAngleDrag*sn*sn:R(0),steerDrag=rr&&input.steer*t.sideSlip>0?p.counterSteerDrag:R(0);
  const R speedDrag=rr?curveAt(p,forceDriftGroundResistByFactorCurve,kmh):R(0);
@@ -121,9 +122,11 @@ template <class R> DK_HD TelemetryT<R> telemetry(const StateT<R>& s, const Input
 }
 
 // One fixed step. The caller has validated parameters, dt, the incoming state and steering (host: driftkernel::step).
-template <class R> DK_HD StepResultT<R> step(StateT<R> state, const Input& input, const ParamsT<R>& p, R dt, const WorldView<R>* world, Err& e) {
+// dt drives the double clocks; physics uses it rounded to R.
+template <class R> DK_HD StepResultT<R> step(StateT<R> state, const Input& input, const ParamsT<R>& p, Time dt, const WorldView<R>* world, Err& e) {
+ const R rdt=R(dt);
  const bool wasGrounded=state.grounded;
- if(world){state=worldPrepare(*world,state,p,dt,e);if(e)return {state,{}};}
+ if(world){state=worldPrepare(*world,state,p,rdt,e);if(e)return {state,{}};}
  if(world&&!wasGrounded)landingDrift(state,input,p);
  if(input.brake){state.boostRemaining=0;state.smallBoostRemaining=0;state.startBoostRemaining=0;state.smallBoostNitroQueued=false;}
  const bool requested=input.boost&&!input.brake;
@@ -136,22 +139,22 @@ template <class R> DK_HD StepResultT<R> step(StateT<R> state, const Input& input
  StateT<R> resistance=next;if(next.grounded&&next.phase==PhaseId::trigger&&next.driftTime+dt>=triggerSeconds(next,p))resistance.phase=next.forceSlip?PhaseId::released:input.drift?PhaseId::held:PhaseId::slip;
  if(world){surface=worldSample(*world,next,e);sp=&surface;if(e)return {next,initial};}
  const auto forces=telemetry(next,input,p,resistance,sp);if(int c=telemetryError(forces)){e.fail(c);return {next,forces};}next.phase=resistance.phase;
- Vec2T<R> velocity{state.velocity.x+forces.acceleration.x*dt,state.velocity.z+forces.acceleration.z*dt};
+ Vec2T<R> velocity{state.velocity.x+forces.acceleration.x*rdt,state.velocity.z+forces.acceleration.z*rdt};
  const R speed=m::hypot(velocity.x,velocity.z),limit=next.phase!=PhaseId::grip?p.driftMaxSpeed:next.boostRemaining>0?p.boostMaxSpeed:p.maxSpeed,growth=m::max(initial.speed,limit);
  if(state.grounded&&speed>growth&&speed>0){const R scale=growth/speed;velocity.x*=scale;velocity.z*=scale;}
- next.yawRate=integrateYaw(state.yawRate,R(.5)*(forces.frontForce-forces.rearForce),forces.yawDamping,p.mass,dt);
- next.velocity=velocity;next.position={state.position.x+velocity.x*dt,state.position.z+velocity.z*dt};
- next.heading=state.heading+next.yawRate*dt;
- if(world){next.verticalVelocity=state.verticalVelocity+forces.verticalAcceleration*dt;alignGround(next,dt);
-  next.position={state.position.x+next.velocity.x*dt,state.position.z+next.velocity.z*dt};
-  next=worldConstrain(*world,state,next,(next.verticalVelocity-state.verticalVelocity)/dt,dt,p,input.drift,true,e);if(e)return {next,forces};
+ next.yawRate=integrateYaw(state.yawRate,R(.5)*(forces.frontForce-forces.rearForce),forces.yawDamping,p.mass,rdt);
+ next.velocity=velocity;next.position={state.position.x+velocity.x*rdt,state.position.z+velocity.z*rdt};
+ next.heading=state.heading+next.yawRate*rdt;
+ if(world){next.verticalVelocity=state.verticalVelocity+forces.verticalAcceleration*rdt;alignGround(next,rdt);
+  next.position={state.position.x+next.velocity.x*rdt,state.position.z+next.velocity.z*rdt};
+  next=worldConstrain(*world,state,next,(next.verticalVelocity-state.verticalVelocity)/rdt,dt,p,input.drift,true,e);if(e)return {next,forces};
  }else advanceContact(state,next,p.terrainMode,forces.verticalAcceleration,dt,p,input.drift);
- if(!world){if(!next.grounded&&state.pitch>0)next.targetPitch-=p.airPitchSpeed*dt;
-  next.pitch=state.pitch+(next.targetPitch-state.pitch)*m::min(R(1.),10*dt);if(!wasGrounded)landingDrift(next,input,p);}
+ if(!world){if(!next.grounded&&state.pitch>0)next.targetPitch-=p.airPitchSpeed*rdt;
+  next.pitch=state.pitch+(next.targetPitch-state.pitch)*m::min(R(1.),10*rdt);if(!wasGrounded)landingDrift(next,input,p);}
  next.previousSlipAngle=initial.slipAngle;next.previousSteer=input.steer;next.steerTime+=dt;
  next.previousSideSlip=initial.sideSlip;next.previousVelocityRatio=velocityRatio(initial);
  next.timeSinceDriftEnd+=dt;next.postDriftDragTime+=dt;
- const auto remaining=[dt](R value){const R v=value-dt;return v>dt*R(1e-9)?v:R(0);};
+ const auto remaining=[dt](Time value){const Time v=value-dt;return v>dt*Time(1e-9)?v:Time(0);};
  next.boostRemaining=remaining(next.boostRemaining);next.startBoostRemaining=remaining(next.startBoostRemaining);next.smallBoostRemaining=remaining(next.smallBoostRemaining);
  next.previousDrift=input.drift;next.previousBoost=input.boost;++next.tick;
  next=requestNitro(next,requested,p);
@@ -163,7 +166,7 @@ template <class R> DK_HD StepResultT<R> step(StateT<R> state, const Input& input
  next.nitroDriftTime=gather.nitroDriftTime;next.nitroLastDirection=gather.nitroLastDirection;next.nitroDirectionTime=gather.nitroDirectionTime;next.nitroReverseBonuses=gather.nitroReverseBonuses;
  next=requestNitro(next,requested,p);if(next.boostRemaining>0)next.startBoostRemaining=0;
  if(!input.brake)finishNitroSmallBoost(next,p);
- if(state.grounded&&next.grounded){next.driftTime=next.phase==PhaseId::grip?R(0):next.driftTime+dt;next.totalDriftTime=next.phase==PhaseId::grip?R(0):next.totalDriftTime+dt;}
+ if(state.grounded&&next.grounded){next.driftTime=next.phase==PhaseId::grip?Time(0):next.driftTime+dt;next.totalDriftTime=next.phase==PhaseId::grip?Time(0):next.totalDriftTime+dt;}
  if(world){surface=worldSample(*world,next,e);sp=&surface;if(e)return {next,forces};}
  if(int c=stateError(next)){e.fail(c);return {next,forces};}
  const auto resultTelemetry=telemetry(next,input,p,next,sp);if(int c=telemetryError(resultTelemetry)){e.fail(c);}return {next,resultTelemetry};

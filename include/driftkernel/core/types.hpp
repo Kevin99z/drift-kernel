@@ -193,6 +193,17 @@ enum Id : int {
 }
 constexpr int kMaxCurveKeys = 1024;
 
+// Elapsed-time clocks, countdowns and the durations they are compared with are double in every build. The double
+// judge accumulates dt in double and compares against float32-derived durations that sit on tick boundaries
+// (0.2f = 12 ticks + 1.8e-7 s); float accumulation flips such comparisons a tick early. Double clocks replay the
+// judge's tick by construction, also for restored states with arbitrary clock values and non-tick countdowns.
+using Time = double;
+struct Durations {
+ Time triggerDuration = 0, minDriftDuration = 0, boostDuration = 0, startBoostDuration = 0, smallBoostDuration = 0,
+      smallBoostMinDriftTime = 0, smallBoostWindow = 0, smallBoostDoubleCheckTime = 0, smallBoostDoubleDelay = 0,
+      smallBoostDoubleDuration = 0, reverseGatherMinTime = 0, startBoostTimeMs = 0;
+};
+
 template <class R> struct Vec2T { R x = 0, z = 0; };
 template <class R> using V3T = Arr<R, 3>;
 template <class R> struct CurveKeyT { R time = 0, value = 0, inSlope = 0, outSlope = 0; };
@@ -209,6 +220,7 @@ template <class R> struct ParamsT {
  DK_PARAMETER_FIELDS(DK_FIELD)
 #undef DK_FIELD
  ColliderT<R> collider;
+ Durations time;  // the time parameters above, kept in Time for clock comparisons
  R scalars[scalar::Count];
  CurveRef curves[curve::Count];
  int keyCount = 0;
@@ -228,17 +240,17 @@ template <class R> struct GroundContactT {
 template <class R> struct StateT {
  Vec2T<R> position{}, velocity{}; Phase phase{}; R triggerType = 1;
  bool hasTrackHeight = false, hasRoll = false; Opt<GroundContactT<R>> groundContact;
- R boostRemaining = 0;
+ Time boostRemaining = 0;
  R nitroGauge = 0;
  R nitroPending = 0;
- R nitroFullTime = 0;
+ Time nitroFullTime = 0;
  R nitroStock = 0;
  R nitroCollected = 0;
  R nitroUsed = 0;
  R nitroWasted = 0;
- R nitroDriftTime = 0;
+ Time nitroDriftTime = 0;
  R nitroLastDirection = 0;
- R nitroDirectionTime = 0;
+ Time nitroDirectionTime = 0;
  R nitroReverseBonuses = 0;
  R forcePathRevision = 0;
  R y = 0;
@@ -248,31 +260,31 @@ template <class R> struct StateT {
  R height = 0;
  R verticalVelocity = 0;
  bool grounded = true;
- R airTime = 0;
+ Time airTime = 0;
  R landings = 0;
  R pitch = 0;
  R targetPitch = 0;
- R startBoostRemaining = 0;
+ Time startBoostRemaining = 0;
  R startBoostStep = 1;
  R startBoostUsed = 0;
- R smallBoostRemaining = 0;
- R smallBoostReadyRemaining = 0;
- R smallBoostReadyAge = 0;
+ Time smallBoostRemaining = 0;
+ Time smallBoostReadyRemaining = 0;
+ Time smallBoostReadyAge = 0;
  bool smallBoostQualified = false;
  R smallBoostUsed = 0;
  R smallBoostChain = 0;
  bool smallBoostNitroQueued = false;
  bool smallBoostIsDouble = false;
  bool smallBoostDoubleCached = false;
- R smallBoostDoubleDelay = 0;
+ Time smallBoostDoubleDelay = 0;
  R smallBoostReleaseSteer = 0;
- R smallBoostReleaseAge = R(1e6);
+ Time smallBoostReleaseAge = 1e6;
  bool previousSmallBoost = false;
  R trackHeight = 0;
  R trackMechanismCount = 0;
- R driftTime = 0;
+ Time driftTime = 0;
  R driftDirection = 0;
- R totalDriftTime = 0;
+ Time totalDriftTime = 0;
  bool ahead = false;
  bool forceSlip = false;
  bool hasTriggerCuttingOper = false;
@@ -281,12 +293,12 @@ template <class R> struct StateT {
  R previousSideSlip = 0;
  R previousVelocityRatio = 0;
  R previousSteer = 0;
- R steerTime = 0;
+ Time steerTime = 0;
  bool steerCurveHighAngle = false;
- R timeSinceDriftEnd = R(1e6);
+ Time timeSinceDriftEnd = 1e6;
  R lastReleaseDriftDirection = 0;
  bool lastDriftWasBroken = false;
- R postDriftDragTime = R(1e6);
+ Time postDriftDragTime = 1e6;
  bool returnProtectLatched = false;
  R lastDriftSteer = 0;
  R returnSteer = 0;

@@ -36,11 +36,11 @@ template <class R> DK_HD R foldedAngle(R angle) {
  return m::acos(m::isnan(cosine) ? cosine : m::min(R(1), cosine));
 }
 template <class R> DK_HD bool approximatelyZero(R value) { return m::abs(value) < R(9.4039548065783e-38); }
-template <class R> DK_HD R triggerSeconds(const StateT<R>& state, const ParamsT<R>& p) {
- return state.triggerType == 2 || state.triggerType == 4 ? R(0.17000000178813934) : p.triggerDuration;
+template <class R> DK_HD Time triggerSeconds(const StateT<R>& state, const ParamsT<R>& p) {
+ return state.triggerType == 2 || state.triggerType == 4 ? Time(0.17000000178813934) : p.time.triggerDuration;
 }
-template <class R> DK_HD R protectedSeconds(const StateT<R>& state, const ParamsT<R>& p) {
- return triggerSeconds(state, p) + p.minDriftDuration;
+template <class R> DK_HD Time protectedSeconds(const StateT<R>& state, const ParamsT<R>& p) {
+ return triggerSeconds(state, p) + p.time.minDriftDuration;
 }
 template <class R> DK_HD R velocityRatio(const TelemetryT<R>& k) {
  return approximatelyZero(k.longitudinalSpeed) ? R(0) : m::abs(k.sideSlip * k.speed / k.longitudinalSpeed);
@@ -56,7 +56,7 @@ template <class R> DK_HD V3T<R> projectToSurface(V3T<R> v, const SurfaceT<R>& s)
 }
 
 template <class R> DK_HD bool keepDrift(const StateT<R>& s, const Input& input, const ParamsT<R>& p, const TelemetryT<R>& k,
-                                        R dt, bool previousRatios = false) {
+                                        Time dt, bool previousRatios = false) {
  const R b = previousRatios ? s.previousSideSlip : k.sideSlip;
  const R ratio = previousRatios ? s.previousVelocityRatio : velocityRatio(k);
  if (ratio > R(driftSustainRatioValue)) return true;
@@ -65,7 +65,7 @@ template <class R> DK_HD bool keepDrift(const StateT<R>& s, const Input& input, 
  if (angle > p.exitAngle) keep = input.steer != 0
    ? input.steer*b <= 0 && s.yawRate != 0
    : angle >= foldedAngle(s.previousSlipAngle) && b*s.yawRate <= 0 && s.yawRate != 0;
- const R trigger = triggerSeconds(s, p), protectedEnd = protectedSeconds(s, p);
+ const Time trigger = triggerSeconds(s, p), protectedEnd = protectedSeconds(s, p);
  const bool lastSlipTime = s.driftTime-dt >= trigger && s.driftTime-dt <= protectedEnd;
  const bool slipTime = !s.forceSlip && s.driftTime >= trigger && s.driftTime <= protectedEnd;
  if ((lastSlipTime && input.drift && !s.previousDrift) || s.ahead || s.driftTime <= trigger || slipTime) return keep;
@@ -74,7 +74,7 @@ template <class R> DK_HD bool keepDrift(const StateT<R>& s, const Input& input, 
 }
 
 template <class R> DK_HD StateT<R> updateDriftPhase(const StateT<R>& state, const Input& input, const ParamsT<R>& p,
-                                                   const TelemetryT<R>& k, R dt) {
+                                                   const TelemetryT<R>& k, Time dt) {
  StateT<R> s = state;
  const bool pressed = input.drift && !state.previousDrift;
  const R lateralDirection = k.sideSlip < 0 ? R(1) : k.sideSlip > 0 ? R(-1) : R(0);
@@ -101,12 +101,12 @@ template <class R> DK_HD StateT<R> updateDriftPhase(const StateT<R>& state, cons
   s.phase = PhaseId::grip; s.driftDirection = 0; s.timeSinceDriftEnd = 0;
   if (broken) s.lastReleaseDriftDirection = lateralDirection;
   s.lastDriftWasBroken = broken;
-  if (!broken && state.totalDriftTime > R(0.8999999761581421)) s.postDriftDragTime = 0;
+  if (!broken && state.totalDriftTime > Time(0.8999999761581421)) s.postDriftDragTime = 0;
   s.driftTime = 0; s.totalDriftTime = 0; s.lastDriftSteer = 0;
  };
  if (state.phase == PhaseId::grip) {
   if (input.drift && input.steer != 0 && k.speed >= p.minDriftSpeed && !s.returnProtectLatched && !s.ahead) {
-   const bool rapid = state.timeSinceDriftEnd < R(.5) && !state.lastDriftWasBroken;
+   const bool rapid = state.timeSinceDriftEnd < Time(.5) && !state.lastDriftWasBroken;
    begin(rapid ? (input.steer*state.lastReleaseDriftDirection < 0 ? R(4) : R(3)) : R(1));
   }
  } else {
@@ -183,7 +183,7 @@ template <class R> DK_HD WheelForcesT<R> wheelForces(const StateT<R>& state, con
   frontForce = frontGrip*(direction*attenuatedDelta*(1+angleCoef)-b);
   rearForce = -rearGrip*b;
   wheelScale = 1+curve(state.steerCurveHighAngle
-    ? noramlStatesSteerFactorByTimeCurve2 : noramlStatesSteerFactorByTimeCurve, state.steerTime);
+    ? noramlStatesSteerFactorByTimeCurve2 : noramlStatesSteerFactorByTimeCurve, R(state.steerTime));
   translate = true;
  } else if (state.phase == PhaseId::trigger) {
   rearForce = -frontGrip*rawDelta;

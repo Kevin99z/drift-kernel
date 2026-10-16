@@ -27,7 +27,7 @@ public:
   for (int i = 0; i < count; i++) batch_->setRequireExit(i, in.requireExit);
  }
  int size() const { return batch_->size(); }
- double referenceSeconds() const { return batch_->g().cfg.referenceSeconds; }
+ double referenceSeconds() const { return static_cast<double>(batch_->g().cfg.referenceSeconds); }
  void setRequireExit(int i, bool value) { batch_->setRequireExit(i, value); }
  void resetEntry(int i, int entry, bool randomize, double shift, double turn) { batch_->resetEntry(i, entry, randomize, static_cast<Real>(shift), static_cast<Real>(turn)); }
  void resetCorner(int i, int corner, double offset, double lateral, double jitter) {

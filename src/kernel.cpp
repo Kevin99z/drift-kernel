@@ -9,6 +9,12 @@ template <class R> void resolveParameters(const Parameters& p,ParamsT<R>& r){
  for(int i=0;i<3;i++)r.collider.size[i]=static_cast<R>(p.collider.size[i]);
  r.collider.rootHeight=static_cast<R>(p.collider.rootHeight);
  for(int c=0;c<4;c++)for(int i=0;i<3;i++)r.collider.contactOffsets[c][i]=static_cast<R>(p.collider.contactOffsets[c][i]);
+#define DK_TIME(k) r.time.k=p.k;
+ DK_TIME(triggerDuration) DK_TIME(minDriftDuration) DK_TIME(boostDuration) DK_TIME(startBoostDuration) DK_TIME(smallBoostDuration)
+ DK_TIME(smallBoostMinDriftTime) DK_TIME(smallBoostWindow) DK_TIME(smallBoostDoubleCheckTime) DK_TIME(smallBoostDoubleDelay)
+ DK_TIME(smallBoostDoubleDuration) DK_TIME(reverseGatherMinTime)
+#undef DK_TIME
+ r.time.startBoostTimeMs=p.profile.scalar("startBoostTime",1350);
 #define DK_SCALAR(source,name,fallback) r.scalars[scalar::source##_##name]=static_cast<R>(p.source.scalar(#name,fallback));
  DK_SCALARS(DK_SCALAR)
 #undef DK_SCALAR

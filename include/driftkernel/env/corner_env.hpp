@@ -30,8 +30,8 @@ enum Transition { TNoZoneDrift, TNoApexDrag, TNeverAvailable, TAvailableNotCalle
 DK_HD inline double milestoneValue(int id) { const double v[MCount] = {1., 2., 2., 3., 5.}; return v[id]; }
 
 template <class R> struct EnvConfig {
- R dt = R(1. / 60);
- R stageLimit = 20;
+ Time dt = 1. / 60;
+ Time stageLimit = 20;
  R exitMetres = 180;
  R startSpeed = 35;
  int preset = PresetGather, objective = ObjectiveCountersteerExit;
@@ -53,8 +53,8 @@ struct Controller {
 template <class R> struct EnvSlot {
  StateT<R> s;
  // DriftEnv bookkeeping
- R elapsed = 0; int physicsSteps = 0; R ledgerPosition = 0, ledgerHigh = 0;
- Projection<R> projection; R startS = 0, segmentGoal = 0, segmentSeconds = 0, lapSeconds = 0, finishSpeedKmh = 0;
+ Time elapsed = 0, segmentSeconds = 0, lapSeconds = 0; int physicsSteps = 0; R ledgerPosition = 0, ledgerHigh = 0;
+ Projection<R> projection; R startS = 0, segmentGoal = 0, finishSpeedKmh = 0;
  bool hasSegmentSeconds = false, hasLapSeconds = false, hasFinishSpeed = false;
  int nextGate = 0, gatesPassed = 0, collisions = 0, targetCorner = 0, entryIndex = -1, cornerIndex = 0;
  R components[CCount] = {}, totals[CCount] = {}, paid[kMaxCorners] = {};
@@ -83,13 +83,13 @@ template <class R> DK_HD R slipAngle(const StateT<R>& s) {
  return pyatan2(s.velocity.x * cosine - s.velocity.z * sine, s.velocity.x * sine + s.velocity.z * cosine);
 }
 template <class R> DK_HD R speedOf(const StateT<R>& s) { return pyhypot(s.velocity.x, s.velocity.z); }
-template <class R> DK_HD R triggerOf(const StateT<R>& s, const ParamsT<R>& p) {
- return s.triggerType == 2 || s.triggerType == 4 ? R(.17000000178813934) : p.triggerDuration;
+template <class R> DK_HD Time triggerOf(const StateT<R>& s, const ParamsT<R>& p) {
+ return s.triggerType == 2 || s.triggerType == 4 ? Time(.17000000178813934) : p.time.triggerDuration;
 }
 template <class R> DK_HD int driftTurn(const StateT<R>& s) { return s.lastDriftSteer == -1 || s.lastDriftSteer == 1 ? static_cast<int>(s.lastDriftSteer) : 0; }
 template <class R> DK_HD bool matureDrift(const StateT<R>& s, const ParamsT<R>& p) {
  return s.grounded && (s.phase == PhaseId::slip || s.phase == PhaseId::released || s.phase == PhaseId::held) && s.forceSlip
-   && s.driftTime > triggerOf(s, p) + p.minDriftDuration && driftTurn(s) != 0;
+   && s.driftTime > triggerOf(s, p) + p.time.minDriftDuration && driftTurn(s) != 0;
 }
 // Availability bounds of the frozen skill (without the active/nitro conditions).
 template <class R> DK_HD bool skillInBounds(const StateT<R>& s, const EnvConfig<R>& c) {
@@ -102,15 +102,15 @@ template <class R> DK_HD void skillObservation(const StateT<R>& s, int turn, con
  const R angle = slipAngle(s);
  out[0] = static_cast<float>(pysin(-turn * angle)); out[1] = static_cast<float>(pycos(angle));
  out[2] = static_cast<float>(turn * s.yawRate / R(3.)); out[3] = static_cast<float>(speedOf(s) / R(100.));
- out[4] = static_cast<float>(s.boostRemaining / p.boostDuration); out[5] = static_cast<float>(s.driftTime / R(3.));
- out[6] = static_cast<float>(s.totalDriftTime / R(3.));
+ out[4] = static_cast<float>(s.boostRemaining / p.time.boostDuration); out[5] = static_cast<float>(s.driftTime / Time(3.));
+ out[6] = static_cast<float>(s.totalDriftTime / Time(3.));
  out[7] = version == 2 ? static_cast<float>(s.triggerType == 3 || s.triggerType == 4 ? 1. : 0.) : 0.f;
 }
 template <class R> DK_HD int availableTicks(const EnvSlot<R>& e, const Shared<R>& g) {
  if (e.ctrl.active() || !matureDrift(e.s, *g.params) || !skillInBounds(e.s, g.cfg)) return 0;
  const int ticks = e.skillTicks;
  if (!g.cfg.requiresNitro) return ticks;
- return e.s.boostRemaining >= R(ticks + g.cfg.neutralTicks + 1) / R(60) ? ticks : 0;
+ return e.s.boostRemaining >= Time(ticks + g.cfg.neutralTicks + 1) / Time(60) ? ticks : 0;
 }
 // Request inference for the current state when any availability query could reach the skill.
 template <class R> DK_HD void requestSkill(EnvSlot<R>& e, const Shared<R>& g, float* obs) {
@@ -120,9 +120,9 @@ template <class R> DK_HD void requestSkill(EnvSlot<R>& e, const Shared<R>& g, fl
 }
 
 template <class R> DK_HD bool returnAttempt(const StateT<R>& s, const int* action, const ParamsT<R>& p) {
- const R trigger = triggerOf(s, p);
+ const Time trigger = triggerOf(s, p);
  const int steer = action[0] - 1;
- if (s.phase == PhaseId::grip || s.driftTime + R(1.) / R(60) < trigger || !action[2] || !steer) return false;
+ if (s.phase == PhaseId::grip || s.driftTime + Time(1.) / Time(60) < trigger || !action[2] || !steer) return false;
  const int turn = driftTurn(s);
  const bool opposite = turn != 0 && steer == -turn;
  const R angle = slipAngle(s), rs = s.returnSteer, rd = s.returnDirection;
@@ -157,9 +157,9 @@ template <class R> DK_HD R weightedReward(const R* c, R shapingWeight) {
 
 // ---- rewards.py ----
 template <class R> DK_HD R minimumSustainAngle(R exitAngle) { return pymin(exitAngle, R(pyatan(R(core::driftSustainRatioValue)))); }
-template <class R> DK_HD R nitroInactivePenalty(const StateT<R>& previous, const Input& command, R dt, R boostDuration) {
+template <class R> DK_HD R nitroInactivePenalty(const StateT<R>& previous, const Input& command, Time dt, Time boostDuration) {
  const bool active = !command.brake && (previous.boostRemaining > 0 || (command.boost && previous.nitroStock > 0 && boostDuration > 0));
- return active ? R(0.) : R(-.25) * dt;
+ return active ? R(0.) : R(-.25) * R(dt);
 }
 template <class R> DK_HD R lineTarget(const CourseView<R>& c, R offset) {
  const R fraction = pymax(R(0.), (m::abs(offset) - R(kApexZone)) / (R(kCornerZone) - R(kApexZone)));
@@ -167,7 +167,7 @@ template <class R> DK_HD R lineTarget(const CourseView<R>& c, R offset) {
  return (R(-.5) + smooth) * c.halfWidth;
 }
 template <class R> DK_HD R sharpCornerDriftBonus(const CourseView<R>& c, const Projection<R>& projection, const StateT<R>& previous, const StateT<R>& s,
-                                                R credit, R moved, bool driftPressed, R protectedSeconds, R minimumSpeed, R exitAngle) {
+                                                R credit, R moved, bool driftPressed, Time protectedSeconds, R minimumSpeed, R exitAngle) {
  const auto slipOrReleased = [](const StateT<R>& x) { return x.phase == PhaseId::slip || x.phase == PhaseId::released; };
  if (credit <= 0 || moved <= 0 || driftPressed || !s.grounded || !previous.grounded || !slipOrReleased(s) || !slipOrReleased(previous)
      || !s.forceSlip || s.driftTime <= protectedSeconds) return 0.;
@@ -224,7 +224,7 @@ template <class R> DK_HD int sharpCornerGather(const CourseView<R>& c, const Pro
  return -1;
 }
 template <class R> DK_HD void explorationBonuses(int preset, const CourseView<R>& c, const Projection<R>& projection, const StateT<R>& s, R credit, R moved,
-                                                R protectedSeconds, R minimumSpeed, bool driftPressed, R exitAngle, R& line, R& control) {
+                                                Time protectedSeconds, R minimumSpeed, bool driftPressed, R exitAngle, R& line, R& control) {
  line = 0.; control = 0.;
  if (preset == PresetGather || credit <= 0 || moved <= 0 || !s.grounded) return;
  R score; if (!cornerLineScore(c, projection, score)) return;
@@ -244,10 +244,10 @@ template <class R> DK_HD void explorationBonuses(int preset, const CourseView<R>
  control = R(.025) * distance * phaseScore * angleScore;
 }
 template <class R> DK_HD R driftHoldCost(int preset, const CourseView<R>& c, const Projection<R>& projection, const StateT<R>& s, bool driftPressed,
-                                        R protectedSeconds, R dt) {
+                                        Time protectedSeconds, Time dt) {
  R score;
  if (preset != PresetGather && driftPressed && s.grounded && s.phase == PhaseId::held && s.driftTime > protectedSeconds && cornerLineScore(c, projection, score))
-  return R(-.5) * dt;
+  return R(-.5) * R(dt);
  return 0.;
 }
 template <class R> DK_HD R ringClearance(const R* ring, const R* edges, const R* edgeSq, int n, R x, R z, R fx, R fz, R hx, R hz) {
@@ -264,13 +264,13 @@ template <class R> DK_HD R ringClearance(const R* ring, const R* edges, const R*
  const R extent = m::abs(nx * rightX + nz * rightZ) * hx + m::abs(nx * fx + nz * fz) * hz;
  return distance - extent;
 }
-template <class R> DK_HD R wallProximityCost(int preset, const CourseView<R>& c, const StateT<R>& s, R hx, R hz, R dt) {
+template <class R> DK_HD R wallProximityCost(int preset, const CourseView<R>& c, const StateT<R>& s, R hx, R hz, Time dt) {
  if (preset != PresetDenseWall || !s.grounded) return 0.;
  const R fx = pysin(s.heading), fz = pycos(s.heading), x = s.position.x, z = s.position.z;
  const R inner = ringClearance(c.inner, c.innerEdges, c.innerEdgeSq, c.n, x, z, fx, fz, hx, hz);
  const R outer = ringClearance(c.outer, c.outerEdges, c.outerEdgeSq, c.n, x, z, fx, fz, hx, hz);
  const R gap = pymin(inner, outer);
- return R(-2.) * dt * pymin(R(1.), pymax(R(0.), (R(.3) - gap) / R(.3)));
+ return R(-2.) * R(dt) * pymin(R(1.), pymax(R(0.), (R(.3) - gap) / R(.3)));
 }
 
 // ---- corner_value.ExitValue.seconds: unchanged kernel on flat ground, steering onto the exit straight ----
@@ -281,7 +281,7 @@ template <class R> DK_HD R exitSeconds(StateT<R> s, R heading, const ParamsT<R>&
  for (int tick = 1; tick <= 3600; tick++) {
   const R error = pymod(heading - s.heading + R(kPi), R(2 * kPi)) - R(kPi) - R(.15) * s.yawRate;
   input.steer = error > R(.03) ? 1 : error < R(-.03) ? -1 : 0;
-  Err e; s = core::step(s, input, p, R(1. / 60), static_cast<const WorldView<R>*>(nullptr), e).state;
+  Err e; s = core::step(s, input, p, Time(1. / 60), static_cast<const WorldView<R>*>(nullptr), e).state;
   if (e) { err = e.code; return R(3600) / R(60); }
   const R after = (s.position.x - x0) * dx + (s.position.z - z0) * dz;
   if (after >= R(600.)) return (R(tick - 1) + (R(600.) - before) / (after - before)) / R(60);
@@ -304,7 +304,7 @@ template <class R> DK_HD void resetBookkeeping(EnvSlot<R>& e, const Shared<R>& g
  e.gatesPassed = 0; e.ledgerPosition = 0.; e.ledgerHigh = 0.; e.elapsed = 0.; e.physicsSteps = 0; e.collisions = 0;
  for (int k = 0; k < CCount; k++) { e.totals[k] = 0.; e.components[k] = 0.; }
  for (int k = 0; k < kMaxCorners; k++) e.paid[k] = 0.;
- e.hasLapSeconds = e.hasSegmentSeconds = e.hasFinishSpeed = false; e.lapSeconds = e.segmentSeconds = e.finishSpeedKmh = 0;
+ e.hasLapSeconds = e.hasSegmentSeconds = e.hasFinishSpeed = false; e.lapSeconds = e.segmentSeconds = 0; e.finishSpeedKmh = 0;
  int target = 0; R bestOffset = 0;
  for (int i = 0; i < c.cornerCount; i++) { const R o = pymod(c.cornerS[i] - e.startS, c.length); if (i == 0 || o < bestOffset) { target = i; bestOffset = o; } }
  e.targetCorner = target;
@@ -352,7 +352,7 @@ template <class R> DK_HD void resetAuthored(EnvSlot<R>& e, const Shared<R>& g, c
 
 // ---- DriftEnv.step with one 60Hz substep ----
 template <class R> DK_HD void baseStep(EnvSlot<R>& e, const Shared<R>& g, const int* effective) {
- const CourseView<R>& c = g.course; const ParamsT<R>& p = *g.params; const R dt = g.cfg.dt;
+ const CourseView<R>& c = g.course; const ParamsT<R>& p = *g.params; const Time dt = g.cfg.dt;
  Input command; command.throttle = true; command.steer = effective[0] - 1; command.brake = effective[1] != 0;
  command.drift = effective[2] != 0; command.boost = effective[3] != 0; command.smallBoost = effective[4] != 0;
  R* components = e.components;
@@ -365,8 +365,8 @@ template <class R> DK_HD void baseStep(EnvSlot<R>& e, const Shared<R>& g, const 
  e.s = result.state; e.driftReturning = result.telemetry.driftReturning;
  e.elapsed += dt; e.physicsSteps += 1;
  const R x = e.s.position.x, z = e.s.position.z;
- components[CTime] -= R(1.0) * dt;
- components[CNoNitro] += nitroInactivePenalty(old, command, dt, p.boostDuration);
+ components[CTime] -= R(1.0) * R(dt);
+ components[CNoNitro] += nitroInactivePenalty(old, command, dt, p.time.boostDuration);
  do {
   if (!contains(c, x, z) || e.s.height < -2 || e.s.height > 10) {
    terminated = true; reason = ReasonEscaped; components[CFailure] -= R(20.0); break;
@@ -383,7 +383,7 @@ template <class R> DK_HD void baseStep(EnvSlot<R>& e, const Shared<R>& g, const 
   const R credit = pymax(R(0.0), e.ledgerPosition - e.ledgerHigh);
   e.ledgerHigh = pymax(e.ledgerHigh, e.ledgerPosition);
   components[CProgress] += credit / R(10.0);
-  const R trigger = triggerOf(e.s, p), protectedSeconds = trigger + p.minDriftDuration;
+  const Time trigger = triggerOf(e.s, p), protectedSeconds = trigger + p.time.minDriftDuration;
   components[CCornerDrift] += sharpCornerDriftBonus(c, projected, old, e.s, credit, moved, command.drift, protectedSeconds, p.exitDriftSpeed, p.exitAngle);
   R tanks; const int corner = sharpCornerGather(c, projected, old, e.s, p, credit, moved, e.paid, tanks);
   if (corner >= 0) { e.paid[corner] += tanks; components[CCornerGather] += R(2.) * tanks; }
@@ -405,7 +405,7 @@ template <class R> DK_HD void baseStep(EnvSlot<R>& e, const Shared<R>& g, const 
     const R dirX = pysin(gate.heading), dirZ = pycos(gate.heading);
     const R before = (oldX - gate.x) * dirX + (oldZ - gate.z) * dirZ, after = (x - gate.x) * dirX + (z - gate.z) * dirZ;
     const R fraction = pymax(R(0.0), pymin(R(1.0), -before / (after - before)));
-    e.lapSeconds = e.elapsed - dt + fraction * dt; e.hasLapSeconds = true;
+    e.lapSeconds = e.elapsed - dt + Time(fraction) * dt; e.hasLapSeconds = true;
     terminated = true; reason = ReasonLap; components[CFinish] += R(100.0);
    }
   }
@@ -418,14 +418,14 @@ template <class R> DK_HD void baseStep(EnvSlot<R>& e, const Shared<R>& g, const 
     const R hitX = oldX + fraction * (x - oldX), hitZ = oldZ + fraction * (z - oldZ);
     const R lateral = (hitX - finish.x) * dirZ - (hitZ - finish.z) * dirX;
     if (m::abs(lateral) <= c.halfWidth && contains(c, hitX, hitZ)) {
-     e.segmentSeconds = e.elapsed - dt + fraction * dt; e.hasSegmentSeconds = true;
+     e.segmentSeconds = e.elapsed - dt + Time(fraction) * dt; e.hasSegmentSeconds = true;
      e.finishSpeedKmh = (speedOld + fraction * (speedNew - speedOld)) * R(3.6); e.hasFinishSpeed = true;
      terminated = true; reason = ReasonSegment; components[CFinish] += R(100.0);
     }
    }
   }
   if (terminated) break;
-  if (e.elapsed + R(1e-9) >= g.cfg.stageLimit) { truncated = true; reason = ReasonTimeLimit; break; }
+  if (e.elapsed + Time(1e-9) >= g.cfg.stageLimit) { truncated = true; reason = ReasonTimeLimit; break; }
  } while (false);
  for (int k = 0; k < CCount; k++) e.totals[k] += components[k];
  e.terminated = terminated; e.truncated = truncated; e.reason = reason;
@@ -507,17 +507,17 @@ template <class R> DK_HD bool observe(const EnvSlot<R>& e, const Shared<R>& g, f
  f[k++] = forward / 100; f[k++] = lateral / 100; f[k++] = s.verticalVelocity / 50; f[k++] = s.yawRate / 10;
  f[k++] = pysin(slip); f[k++] = pycos(slip); f[k++] = pysin(error); f[k++] = pycos(error);
  f[k++] = proj.lateral / c.halfWidth; f[k++] = inner / 30; f[k++] = outer / 30; f[k++] = s.height / 10; f[k++] = s.pitch / pi;
- f[k++] = (s.hasRoll ? s.roll : R(0)) / pi; f[k++] = s.targetPitch / pi; f[k++] = s.grounded ? R(1) : R(0); f[k++] = s.airTime / 5;
+ f[k++] = (s.hasRoll ? s.roll : R(0)) / pi; f[k++] = s.targetPitch / pi; f[k++] = s.grounded ? R(1) : R(0); f[k++] = R(s.airTime / 5);
  f[k++] = s.nitroGauge / capacity; f[k++] = s.nitroPending / capacity; f[k++] = s.nitroStock / p.nitroSlots;
- f[k++] = s.boostRemaining / pymax(R(.001), p.boostDuration); f[k++] = s.smallBoostRemaining;
- f[k++] = s.smallBoostReadyRemaining / pymax(R(.001), p.smallBoostWindow); f[k++] = s.smallBoostReadyAge / 5; f[k++] = s.smallBoostDoubleDelay;
- f[k++] = s.startBoostRemaining / 5; f[k++] = (e.ledgerHigh - e.ledgerPosition) / 100;
+ f[k++] = R(s.boostRemaining / pymax(Time(.001), p.time.boostDuration)); f[k++] = R(s.smallBoostRemaining);
+ f[k++] = R(s.smallBoostReadyRemaining / pymax(Time(.001), p.time.smallBoostWindow)); f[k++] = R(s.smallBoostReadyAge / 5); f[k++] = R(s.smallBoostDoubleDelay);
+ f[k++] = R(s.startBoostRemaining / 5); f[k++] = (e.ledgerHigh - e.ledgerPosition) / 100;
  f[k++] = pysin(proj.s / c.length * 2 * pi); f[k++] = pycos(proj.s / c.length * 2 * pi);
  int nearest = 0; R nearestOffset = 0;
  for (int i = 0; i < c.cornerCount; i++) { const R o = m::abs(routeOffset(c, proj.s, c.cornerS[i])); if (i == 0 || o < nearestOffset) { nearest = i; nearestOffset = o; } }
  f[k++] = c.cornerCount ? (R(2.) - e.paid[nearest]) / R(2.) : R(0.);
  const R goal = e.segmentGoal != 0 ? e.segmentGoal : c.length;
- f[k++] = (goal - e.ledgerPosition) / c.length; f[k++] = e.elapsed / 120; f[k++] = R(e.gatesPassed) / R(c.gateCount);
+ f[k++] = (goal - e.ledgerPosition) / c.length; f[k++] = R(e.elapsed / 120); f[k++] = R(e.gatesPassed) / R(c.gateCount);
  f[k++] = pymod(c.gateS[e.nextGate] - proj.s, c.length) / 100;
  f[k++] = 0; f[k++] = 0; f[k++] = 1; f[k++] = 0;  // stage one-hot: straight, corner, right_angle, full
  const PhaseId phases[5] = {PhaseId::grip, PhaseId::trigger, PhaseId::slip, PhaseId::held, PhaseId::released};
@@ -526,9 +526,9 @@ template <class R> DK_HD bool observe(const EnvSlot<R>& e, const Shared<R>& g, f
                          s.hasTriggerCuttingOper, s.previousTrigger, s.steerCurveHighAngle, s.lastDriftWasBroken, s.returnProtectLatched,
                          s.previousDrift, s.previousBoost, s.previousSmallBoost};
  for (int i = 0; i < 14; i++) f[k++] = flags[i] ? R(1) : R(0);
- f[k++] = s.driftTime / 5; f[k++] = s.totalDriftTime / 10; f[k++] = s.nitroDriftTime / 10; f[k++] = s.nitroDirectionTime / 5;
- f[k++] = s.nitroFullTime / 1; f[k++] = s.steerTime / 5; f[k++] = s.timeSinceDriftEnd / 5; f[k++] = s.postDriftDragTime / 1;
- f[k++] = s.smallBoostReleaseAge / 2; f[k++] = s.previousSideSlip / 1; f[k++] = s.previousVelocityRatio / 10; f[k++] = s.triggerType / 5;
+ f[k++] = R(s.driftTime / 5); f[k++] = R(s.totalDriftTime / 10); f[k++] = R(s.nitroDriftTime / 10); f[k++] = R(s.nitroDirectionTime / 5);
+ f[k++] = R(s.nitroFullTime / 1); f[k++] = R(s.steerTime / 5); f[k++] = R(s.timeSinceDriftEnd / 5); f[k++] = R(s.postDriftDragTime / 1);
+ f[k++] = R(s.smallBoostReleaseAge / 2); f[k++] = s.previousSideSlip / 1; f[k++] = s.previousVelocityRatio / 10; f[k++] = s.triggerType / 5;
  f[k++] = s.startBoostStep / 3; f[k++] = s.smallBoostChain / 2; f[k++] = s.previousSteer / 1; f[k++] = s.lastDriftSteer / 1;
  f[k++] = s.returnSteer / 1; f[k++] = s.returnDirection / 1; f[k++] = s.lastReleaseDriftDirection / 1; f[k++] = s.smallBoostReleaseSteer / 1;
  f[k++] = s.nitroLastDirection / 1;
