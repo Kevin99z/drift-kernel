@@ -9,6 +9,7 @@ from pathlib import Path
 import gymnasium as gym
 import numpy as np
 
+from .corner_value import ExitValue
 from .countersteer import require_orbit, slip_angle
 from .env import DriftEnv, configuration_hash
 from .replay import frame
@@ -122,13 +123,32 @@ TRANSITION_STAGES=('no_zone_drift','no_apex_drag','never_available','available_n
                    'called_not_qualified','qualified_not_finished','complete')
 # One-time per episode; each event pays at most once, so repeated presses or loitering cannot farm them.
 MILESTONES={'zone_drift':1.,'apex_drag':2.,'window':2.,'qualified_call':3.,'qualified_exit':5.}
+# countersteer_exit: finishing requires the apex-drag -> frozen return chain (v1 task).
+# race: any legal finish counts; the terminal reward prices the exit by a real-kernel straight continuation.
+OBJECTIVES=('countersteer_exit','race')
+CORNER_TIMEOUT_SECONDS=20.
+
+
+def race_aggregate(rows):
+    """Exit-priced corner summary; failures cost the timeout plus a reference continuation."""
+    success=[r for r in rows if r['is_success']]
+    mean=lambda key,items:sum(r[key] for r in items)/len(items) if items else None
+    return {'mean_equivalent_seconds':mean('equivalent_seconds',rows),
+            'mean_success_exit_continuation_seconds':mean('exit_continuation_seconds',success),
+            'mean_success_nitro_gathered_bottles':mean('nitro_gathered_bottles',success),
+            'mean_success_exit_inventory_bottles':mean('exit_inventory_bottles',success),
+            'mean_rapid_retriggers':mean('rapid_retriggers',rows),
+            'episodes_with_countersteer_call':sum(r['countersteer_calls']>0 for r in rows)}
 
 
 class FrozenCornerEnv(gym.Env):
     metadata={'render_modes':[]}
-    def __init__(self,config,skill,require_exit=True,record=False,diagnostics=False,reward_preset='gather',milestones=False):
+    def __init__(self,config,skill,require_exit=True,record=False,diagnostics=False,reward_preset='gather',milestones=False,
+                 objective='countersteer_exit'):
         super().__init__();require_orbit(config)
+        if objective not in OBJECTIVES:raise ValueError('Unknown corner objective')
         if skill.manifest['config_hash']!=configuration_hash({**config,'dt':1/60}):raise ValueError('Skill configuration mismatch')
+        self.objective=objective;require_exit=bool(require_exit) and objective=='countersteer_exit'
         self.base=_TickEnv(config,stage='right_angle',decision_hz=60,reward_preset=reward_preset)
         self.base.sim=_TelemetrySimulation(self.base.sim)
         self.config=self.base.config;self.course=self.base.course;self.skill=skill
@@ -138,22 +158,30 @@ class FrozenCornerEnv(gym.Env):
         self.require_exit=self.next_require_exit=bool(require_exit)
         self.drag_seen=False;self.return_drag_qualified=False;self.qualified_exits=0;self.constraint_cost=0.;self.metrics=dict.fromkeys(METRICS,0.)
         self._reset_transition()
+        self.exit_value=ExitValue(self.config,self.base._initial)
+        self.failure_equivalent_seconds=CORNER_TIMEOUT_SECONDS+self.exit_value.reference_seconds
         self.line_distance=self.line_squared_error=0.;self.last_info={};self.done=True
         self.observation_names=(*self.base.observation_names,'countersteer_hold','countersteer_neutral',
             'countersteer_available','countersteer_completed','drag_seen_at_apex','requires_countersteer_exit')
         self.observation_space=gym.spaces.Box(-10.,10.,shape=(len(self.observation_names),),dtype=np.float32)
         self.fingerprint=configuration_hash({'base':self.base.environment_hash,'skill':skill.fingerprint,
             'wrapper':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'diagnostics':self.diagnostics,
-            'milestones':self.milestones})
+            'milestones':self.milestones,'objective':objective,
+            'exit_value':hashlib.sha256(Path(__file__).with_name('corner_value.py').read_bytes()).hexdigest()})
 
     @property
     def state(self):return self.base.state
 
-    def set_required_exit(self,value):self.next_require_exit=bool(value)
+    def set_required_exit(self,value):self.next_require_exit=bool(value) and self.objective=='countersteer_exit'
 
     def _reset_transition(self):
         self.zone_drift_seen=self.drag_seen_ever=False;self.window_ticks=0
         self.milestones_paid=[];self.milestone_reward=0.
+        self.rapid_retriggers=0;self.exit_continuation=None;self.exit_value_reward=0.
+
+    def _equivalent_seconds(self,base):
+        if not base.get('is_success') or self.exit_continuation is None:return self.failure_equivalent_seconds
+        return base['segment_seconds']+self.exit_continuation
 
     def _milestone(self,name):
         if not self.milestones or name in self.milestones_paid:return 0.
@@ -194,7 +222,14 @@ class FrozenCornerEnv(gym.Env):
                     drag_seen_ever=self.drag_seen_ever,window_ticks=self.window_ticks,
                     milestones_paid=list(self.milestones_paid),
                     transition_stage=self.transition_stage(bool(base.get('is_success'))))
-        info['reward_totals']={**base['reward_totals'],'exit_constraint':self.constraint_cost,'milestones':self.milestone_reward}
+        s=self.state;p=self.config['parameters'];capacity=p['driftMaxGauge']-p['driftGaugeMinus']
+        carried=min(capacity,max(0.,s['nitroGauge']+max(0.,s['nitroPending'])))/capacity
+        info.update(objective=self.objective,rapid_retriggers=self.rapid_retriggers,
+                    nitro_gathered_bottles=s['nitroCollected']+carried,
+                    exit_inventory_bottles=s['nitroStock']+carried+s['boostRemaining']/p['boostDuration'],
+                    exit_continuation_seconds=self.exit_continuation,equivalent_seconds=self._equivalent_seconds(base))
+        info['reward_totals']={**base['reward_totals'],'exit_constraint':self.constraint_cost,'milestones':self.milestone_reward,
+                               'exit_value':self.exit_value_reward}
         return info
 
     def step(self,action):
@@ -215,6 +250,7 @@ class FrozenCornerEnv(gym.Env):
             try:_,r,terminated,truncated,base_info=self.base.step(effective)
             finally:self.base.suppress_observation=False
             reward+=r
+            if previous['phase']=='grip' and self.state['phase']=='trigger' and self.state['triggerType'] in (3,4):self.rapid_retriggers+=1
             if not self.controller.active and self.state['retriggers']>previous['retriggers']:self.drag_seen=False
             if self.diagnostics:
                 for key,value in measure_state(self.course,self.base.projection,previous,self.state,effective,
@@ -240,6 +276,12 @@ class FrozenCornerEnv(gym.Env):
             if base_info['is_success'] and self.require_exit and not self.qualified_exits:
                 self.constraint_cost-=120.;reward-=120.
                 base_info={**base_info,'is_success':False,'reason':'missing_countersteer_exit'}
+            if base_info['is_success'] and (self.objective=='race' or self.diagnostics):
+                finish=self.course.sample(self.base.start_s+self.base.segment_goal)
+                self.exit_continuation=self.exit_value.seconds(self.state,finish.heading)
+                if self.objective=='race':
+                    # Same scale as the per-second time cost; a reference-speed, nitro-free exit earns zero.
+                    self.exit_value_reward=self.exit_value.reference_seconds-self.exit_continuation;reward+=self.exit_value_reward
             info=self._info(base_info)
             if self.record:
                 item=frame(self.state,info,effective);item.update(countersteer_hold=self.controller.hold_left,
@@ -256,7 +298,9 @@ class FrozenCornerEnv(gym.Env):
             'qualified_exits':self.qualified_exits,'constraint_cost':self.constraint_cost,'metrics':self.metrics,
             'line_distance':self.line_distance,'line_squared_error':self.line_squared_error,'done':self.done,'last_info':self.last_info,
             'zone_drift_seen':self.zone_drift_seen,'drag_seen_ever':self.drag_seen_ever,'window_ticks':self.window_ticks,
-            'milestones_paid':self.milestones_paid,'milestone_reward':self.milestone_reward})
+            'milestones_paid':self.milestones_paid,'milestone_reward':self.milestone_reward,
+            'rapid_retriggers':self.rapid_retriggers,'exit_continuation':self.exit_continuation,
+            'exit_value_reward':self.exit_value_reward})
 
     def restore(self,saved):
         data=copy.deepcopy(saved)
@@ -275,11 +319,19 @@ class FrozenCornerEnv(gym.Env):
             raise ValueError('Invalid qualified exits')
         if set(data['metrics'])!=set(METRICS) or any(not math.isfinite(v) or v<0 for v in data['metrics'].values()):
             raise ValueError('Invalid corner metrics')
-        if any(not math.isfinite(data[k]) for k in ('constraint_cost','line_distance','line_squared_error')):
+        if any(not math.isfinite(data[k]) for k in ('constraint_cost','line_distance','line_squared_error','exit_value_reward')):
             raise ValueError('Invalid corner counters')
+        continuation=data['exit_continuation']
+        if (isinstance(data['rapid_retriggers'],bool) or not isinstance(data['rapid_retriggers'],int) or data['rapid_retriggers']<0
+                or (data['require_exit'] or data['next_require_exit']) and self.objective!='countersteer_exit'
+                or (continuation is not None and (not math.isfinite(continuation) or continuation<=0 or not data['done']))
+                or (data['exit_value_reward'] and (self.objective!='race' or continuation is None
+                    or not math.isclose(data['exit_value_reward'],self.exit_value.reference_seconds-continuation)))):
+            raise ValueError('Invalid corner exit bookkeeping')
         self.base.restore(data['base']);self.controller.restore(data['controller'])
         for k in ('require_exit','next_require_exit','drag_seen','return_drag_qualified','qualified_exits','constraint_cost','metrics','line_distance','line_squared_error','done','last_info',
-                  'zone_drift_seen','drag_seen_ever','window_ticks','milestones_paid','milestone_reward'):
+                  'zone_drift_seen','drag_seen_ever','window_ticks','milestones_paid','milestone_reward',
+                  'rapid_retriggers','exit_continuation','exit_value_reward'):
             setattr(self,k,data[k])
 
     def close(self):self.base.close();self.done=True
