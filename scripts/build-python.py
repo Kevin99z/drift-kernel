@@ -21,7 +21,7 @@ def main():
     apple_compiler = Path("/Library/Developer/CommandLineTools/usr/bin/clang++")
     compiler = shlex.split(os.environ.get("CXX", str(apple_compiler) if
                                         sys.platform == "darwin" and apple_compiler.is_file() else "c++"))
-    dependencies = sources + [root / "include/driftkernel/kernel.hpp", Path(__file__)]
+    dependencies = sources + [root / "include/driftkernel/kernel.hpp", *(root / "include/driftkernel/core").glob("*.hpp"), Path(__file__)]
     if not output.exists() or any(path.stat().st_mtime > output.stat().st_mtime for path in dependencies):
         command = compiler + ["-std=c++17", "-O2", "-fPIC", "-fno-fast-math", "-Wall", "-Wextra", "-pedantic", "-shared"]
         if sys.platform == "darwin":

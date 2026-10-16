@@ -136,7 +136,7 @@ py::dict serializeState(const State& s) {
 #undef WRITE_BOOL
  if(!s.hasTrackHeight)d.attr("pop")("trackHeight");
  if(!s.hasRoll)d.attr("pop")("roll");
- d["phase"]=s.phase;d["triggerType"]=s.triggerType;
+ d["phase"]=s.phase.name();d["triggerType"]=s.triggerType;
  d["position"]=vector2(s.position);d["velocity"]=vector2(s.velocity);
  if(s.groundContact) {
   const auto& g=*s.groundContact;py::dict c;
@@ -199,6 +199,7 @@ std::unique_ptr<World> parseWorld(py::handle dataValue,py::handle layersValue,py
 }
 class Simulation {
  Parameters parameters_;
+ std::unique_ptr<ParamsT<double>> resolved_;
  std::unique_ptr<World> world_;
  State state_;
  double dt_;
@@ -206,6 +207,7 @@ class Simulation {
 public:
  Simulation(py::dict config,py::handle triangles,py::handle layers,py::handle assists,py::handle smart)
   : parameters_(parseParameters(config)),
+    resolved_(resolveParameters<double>(parameters_)),
     world_(parseWorld(triangles,layers,assists,boolean(smart))),
     state_(config.contains("state")?parseState(config["state"]):State{}),
     dt_(config.contains("dt")?field(config,"dt"):1./60) {
@@ -222,7 +224,7 @@ public:
    std::lock_guard<std::mutex> guard(mutex_);
    State candidate=state_;
    for(int i=0;i<static_cast<int>(n);i++) {
-    result=driftkernel::step(candidate,input,parameters_,dt_,world_.get());
+    result=driftkernel::step(candidate,input,*resolved_,dt_,world_.get());
     candidate=result.state;
    }
    state_=std::move(candidate);

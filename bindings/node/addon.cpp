@@ -84,7 +84,7 @@ napi_value state(napi_env e,const State& s){
 #undef WRITE_BOOL
  if(!s.hasTrackHeight)check(napi_delete_property(e,v,str(e,"trackHeight"),nullptr));
  if(!s.hasRoll)check(napi_delete_property(e,v,str(e,"roll"),nullptr));
- set(e,v,"phase",str(e,s.phase));set(e,v,"triggerType",num(e,s.triggerType));set(e,v,"position",vector2(e,s.position));set(e,v,"velocity",vector2(e,s.velocity));
+ set(e,v,"phase",str(e,s.phase.name()));set(e,v,"triggerType",num(e,s.triggerType));set(e,v,"position",vector2(e,s.position));set(e,v,"velocity",vector2(e,s.velocity));
  if(s.groundContact){const auto& g=*s.groundContact;auto c=obj(e);set(e,c,"normal",vector(e,g.normal));set(e,c,"targetUp",vector(e,g.targetUp));set(e,c,"lastGroundUp",vector(e,g.lastGroundUp));set(e,c,"count",num(e,g.count));set(e,c,"pendingLanding",bit(e,g.pendingLanding));
   auto travel=arr(e,4),delta=arr(e,4),points=arr(e,4);for(int i=0;i<4;i++){put(e,travel,i,num(e,g.travel[i]));put(e,delta,i,num(e,g.deltaTravel[i]));napi_value nil;check(napi_get_null(e,&nil));put(e,points,i,g.points[i]?vector(e,*g.points[i]):nil);}set(e,c,"travel",travel);set(e,c,"deltaTravel",delta);set(e,c,"points",points);set(e,v,"groundContact",c);
  }return v;
