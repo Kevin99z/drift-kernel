@@ -18,6 +18,9 @@ EQUIVALENT_DIGESTS = {
     '3d0fa6c5e8d2bf09a0ea5440aea431d808adc24ecac84f64e85fce81092f7a4b': '9dafe61ee7a1c8c7b5cb42246e207239ab4f259f2c55876c8d45a24af5524691',  # skill_v2_native
     'a1511e8106403fa6dfff77d1c10b9ba4901abf0924991f13a629ae429b61e429': '9837a75af04f9c44b6b4e5a476a69f5788152a12860966dd4257b57f669fe53f',  # implementation
     '78fac28e7e27fd183ee2903964e8809409bc3ea6699cdcd484eb9a42b66ff682': '52ad5794c39bd0472f53a9327c167600846393cb2ed687897bbac5344dda0140',  # corner
+    # feat/canal-envelope-real-entry after merging gpu/cuda-kernel with the exact geometry index (perf/env-wrapper)
+    '60e8af6cd2080c65a773984a5ca3ebc5c94cf5a1e8a15810279d5b2ecfce5327': '9837a75af04f9c44b6b4e5a476a69f5788152a12860966dd4257b57f669fe53f',  # implementation
+    '612b33e997e6e341891b7ba765c1038c654ef05ad695dabf1118224aab06e242': '52ad5794c39bd0472f53a9327c167600846393cb2ed687897bbac5344dda0140',  # corner
 }
 
 
