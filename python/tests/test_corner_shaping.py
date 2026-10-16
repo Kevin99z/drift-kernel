@@ -73,6 +73,21 @@ class ShapingPhaseOutTests(unittest.TestCase):
                 path.with_suffix('.json').write_text(json.dumps(forged))
                 with self.assertRaises(ValueError):load_corner_policy(path,config,skill)
 
+    def test_critic_refit_changes_only_the_value_network(self):
+        from stable_baselines3 import PPO
+        from drift_kernel.corner_env import FrozenCornerEnv
+        from drift_kernel.train_corner import critic_refit
+        config,skill=fixture();env=FrozenCornerEnv(config,skill,objective='race');self.addCleanup(env.close)
+        model=PPO('MlpPolicy',env,n_steps=8,batch_size=8,seed=3,policy_kwargs={'net_arch':{'pi':[16],'vf':[16]}})
+        policy=model.policy
+        critic={id(p) for p in (*policy.mlp_extractor.value_net.parameters(),*policy.value_net.parameters())}
+        before={name:p.detach().clone() for name,p in policy.named_parameters()}
+        result=critic_refit(model,config,skill,None,2,5,20,'gather',False,.995,'race',0.)
+        changed={name for name,p in policy.named_parameters() if not np.array_equal(before[name].numpy(),p.detach().numpy())}
+        self.assertTrue(changed);self.assertTrue(all(id(dict(policy.named_parameters())[n]) in critic for n in changed))
+        self.assertLess(result['value_mse_after'],result['value_mse_before'])
+        self.assertEqual((result['seeds'],result['episodes'],result['shaping_weight']),([5,6],2,0.))
+
     def test_resume_only_continues_the_same_weight_or_one_explicit_lower_step(self):
         from drift_kernel.train_corner import check_resume_reward
         meta={'reward_preset':'gather','milestones':False,'objective':'race','shaping_weight':.5}

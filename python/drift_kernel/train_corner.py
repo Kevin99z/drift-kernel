@@ -175,6 +175,44 @@ def _fit(policy,data,epochs,generator):
     return history,float((predicted==y).all(dim=1).float().mean())
 
 
+def critic_refit(model,config,skill,track,episodes,seed,epochs,reward_preset,milestones,gamma,objective='race',shaping_weight=1.):
+    """Fit only the value network on Monte Carlo returns of the unchanged, sampling actor under this run's reward.
+
+    A shaping step removes state-dependent return (e.g. the remaining progress credit); an inherited critic then
+    overestimates by that amount and biases every advantage against progress until it re-learns.
+    """
+    env=FrozenCornerEnv(config,skill,require_exit=False,reward_preset=reward_preset,milestones=milestones,objective=objective,
+                        track=track,shaping_weight=shaping_weight);x=[];g=[];outcomes=[]
+    policy=model.policy;policy.set_training_mode(False)
+    try:
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(int(seed))
+            for i in range(episodes):
+                obs,_=env.reset(seed=int(seed)+i);done=False;rewards=[]
+                while not done:
+                    x.append(obs);obs,reward,term,trunc,info=env.step(model.predict(obs,deterministic=False)[0])
+                    rewards.append(reward);done=term or trunc
+                value=0.;returns=[]
+                for reward in reversed(rewards):value=reward+gamma*value;returns.append(value)
+                g.extend(reversed(returns));outcomes.append(info['equivalent_seconds'])
+    finally:env.close()
+    inputs=torch.as_tensor(np.asarray(x),dtype=torch.float32);targets=torch.as_tensor(np.asarray(g),dtype=torch.float32)
+    critic=[*policy.mlp_extractor.value_net.parameters(),*policy.value_net.parameters()]
+    def bias_mse():
+        with torch.no_grad():error=policy.predict_values(inputs).flatten()-targets
+        return float(error.mean()),float((error*error).mean())
+    before=bias_mse();optimizer=torch.optim.Adam(critic,lr=1e-3);generator=torch.Generator().manual_seed(int(seed))
+    for _ in range(epochs):
+        for batch in torch.randperm(len(inputs),generator=generator).split(256):
+            loss=torch.nn.functional.mse_loss(policy.predict_values(inputs[batch]).flatten(),targets[batch])
+            optimizer.zero_grad();loss.backward();optimizer.step()
+    after=bias_mse()
+    return {'controller':'unchanged actor (sampling), value network only','entries':'train (randomized resets)',
+            'seeds':[int(seed),int(seed)+episodes-1],'episodes':episodes,'decisions':len(x),'epochs':epochs,
+            'shaping_weight':shaping_weight,'mean_equivalent_seconds':statistics.mean(outcomes),
+            'value_bias_before':before[0],'value_mse_before':before[1],'value_bias_after':after[0],'value_mse_after':after[1]}
+
+
 def human_warmstart(model,config,skill,track,replay,perturbations,seed,epochs,reward_preset,milestones,gamma,
                     objective='race',shaping_weight=1.):
     """Behaviour-clone the actor on the user's recorded inputs (training entries only) and fit the critic on
@@ -333,7 +371,12 @@ def main():
     p.add_argument('--human-replay',type=Path,help='Recorded user inputs for an actor/critic warm start on training entries')
     p.add_argument('--human-perturbations',type=int,default=7,help='Randomized-reset rollouts per training entry besides the fixed one')
     p.add_argument('--human-seed',type=int,default=300000);p.add_argument('--human-epochs',type=int,default=30)
+    p.add_argument('--critic-refit-episodes',type=int,default=0,
+                   help='On resume, fit only the critic on this many episodes of the unchanged actor under the new reward')
+    p.add_argument('--critic-refit-seed',type=int,default=400000);p.add_argument('--critic-refit-epochs',type=int,default=30)
     args=p.parse_args()
+    if args.critic_refit_episodes<0 or args.critic_refit_epochs<=0 or (args.critic_refit_episodes and not args.resume):
+        p.error('Critic refit needs --resume, non-negative episodes and positive epochs')
     try:validate_shaping_weight(args.shaping_weight)
     except ValueError as error:p.error(str(error))
     if args.human_replay and (args.teacher_episodes or args.resume or not args.track or args.human_perturbations<0 or args.human_epochs<=0):
@@ -410,6 +453,8 @@ def run_manifest(args,config,skill,track=None):
             'seeds':{'policy':args.seed,'validation':[args.validation_seed,args.validation_seed+args.validation_episodes-1],
                      'teacher':([args.teacher_seed,args.teacher_seed+args.teacher_episodes*(args.teacher_dagger+1)-1]
                                 if args.teacher_episodes else None),'human':human,
+                     'critic_refit':([args.critic_refit_seed,args.critic_refit_seed+args.critic_refit_episodes-1]
+                                     if args.critic_refit_episodes else None),
                      'training_resets':'SB3 DummyVecEnv seeded from the policy seed; randomized starts'}}
 
 
@@ -424,6 +469,11 @@ def train(args,config,skill,track=None):
         model,metadata=load_corner_policy(args.resume,config,skill,track)
         check_resume_reward(metadata,args.reward_preset,milestones,objective,weight,args.shaping_step)
         model.set_env(vec)
+        if args.critic_refit_episodes:
+            refit=critic_refit(model,config,skill,track,args.critic_refit_episodes,args.critic_refit_seed,args.critic_refit_epochs,
+                               args.reward_preset,milestones,model.gamma,objective,weight)
+            (args.output/'critic-refit.json').write_text(json.dumps(refit,indent=2)+'\n')
+            print('CORNER_CRITIC_REFIT '+json.dumps(refit),flush=True)
     else:
         model=PPO('MlpPolicy',vec,device='cpu',seed=args.seed,n_steps=128,batch_size=128,n_epochs=4,gamma=.995,
                   learning_rate=args.learning_rate,ent_coef=args.ent_coef,policy_kwargs={'net_arch':{'pi':[64,64],'vf':[64,64]}},verbose=1)
