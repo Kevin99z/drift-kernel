@@ -12,10 +12,10 @@ import numpy as np
 from . import countersteer_v2 as v2
 from .countersteer import DURATIONS, OBSERVATION_NAMES, duration_observation, require_orbit
 from .env import configuration_hash
-from .native_identity import CORE_SOURCES, recorded
+from .native_identity import REFACTORED_SOURCES, recorded
 
 NATIVE_SOURCES=('include/driftkernel/kernel.hpp','src/kernel.cpp','src/dynamics.cpp','src/boost.cpp',
-                'src/contact.cpp','bindings/python/module.cpp','python/drift_kernel/countersteer.py')+CORE_SOURCES
+                'src/contact.cpp','bindings/python/module.cpp','python/drift_kernel/countersteer.py')+REFACTORED_SOURCES
 # v1 availability as originally enforced by the corner wrapper; v2 manifests record their own.
 V1_AVAILABILITY={'slip_degrees':[8.,55.],'speed_mps':[45.,80.],'relative_yaw_degrees':[-90.,90.]}
 

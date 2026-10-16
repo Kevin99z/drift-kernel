@@ -5,11 +5,11 @@ import sys
 import sysconfig
 
 
-def _load_native():
-    module_name = "drift_kernel._native"
+def load_extension(name):
+    module_name = "drift_kernel." + name
     if module_name in sys.modules:
         return sys.modules[module_name]
-    installed = Path(__file__).with_name("_native" + sysconfig.get_config_var("EXT_SUFFIX"))
+    installed = Path(__file__).with_name(name + sysconfig.get_config_var("EXT_SUFFIX"))
     built = Path(__file__).resolve().parents[2] / "build" / "python" / installed.name
     path = installed if installed.is_file() else built
     if not path.is_file():
@@ -23,7 +23,7 @@ def _load_native():
     return module
 
 
-_native = _load_native()
+_native = load_extension("_native")
 Simulation = _native.Simulation
 drift_sustain_ratio = _native.drift_sustain_ratio
 __all__ = ["Simulation", "drift_sustain_ratio"]

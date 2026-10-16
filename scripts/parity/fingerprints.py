@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'python'))
-from drift_kernel.native_identity import CORE_SOURCES  # noqa: E402
+from drift_kernel.native_identity import REFACTORED_SOURCES  # noqa: E402
 
 NATIVE = ('include/driftkernel/kernel.hpp', 'src/kernel.cpp', 'src/dynamics.cpp', 'src/boost.cpp', 'src/contact.cpp',
           'bindings/python/module.cpp', 'python/drift_kernel/countersteer.py')
@@ -40,8 +40,8 @@ def main():
     base = lambda name: subprocess.run(['git', 'show', f'{args.base}:{name}'], cwd=ROOT, capture_output=True, check=True).stdout
     recorded = {}
     for label, names in COMPOSITES.items():
-        current = digest(names[:7] + CORE_SOURCES + names[7:] if label == 'skill_v2_native' else
-                         (names + CORE_SOURCES), work)
+        current = digest(names[:7] + REFACTORED_SOURCES + names[7:] if label == 'skill_v2_native' else
+                         (names + REFACTORED_SOURCES), work)
         recorded[label] = digest(names, base)
         print(f"    '{current}': '{recorded[label]}',  # {label}")
     # train_corner.corner_hash: sha256(recorded implementation digest) + corner sources
