@@ -88,7 +88,7 @@ class SkillInference:
         if mode == 'torch':
             import torch
             self.torch = torch
-            self.layers = [(torch.as_tensor(skill.arrays[f'w{i}'], device=device), torch.as_tensor(skill.arrays[f'b{i}'], device=device)) for i in range(3)]
+            self.layers = [(torch.tensor(np.array(skill.arrays[f'w{i}']), device=device), torch.tensor(np.array(skill.arrays[f'b{i}']), device=device)) for i in range(3)]
         elif mode not in ('exact', 'numpy'):
             raise ValueError('Unknown skill inference mode')
 
