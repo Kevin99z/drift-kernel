@@ -68,6 +68,18 @@ class CornerTransitionTests(unittest.TestCase):
         self.assertEqual(result['episodes'],2);self.assertGreater(result['decisions'],0)
         self.assertTrue(0<=result['greedy_action_agreement']<=1)
         self.assertTrue(any(not np.array_equal(a.numpy(),b.detach().numpy()) for a,b in zip(before,model.policy.parameters())))
+        dagger=teacher_warmstart(model,config,skill,TeacherParams(),range(300,302),1,'gather',False,.995,dagger_rounds=1)
+        self.assertEqual([r['teacher_probability'] for r in dagger['rounds']],[1.,.5])
+        self.assertEqual(dagger['rounds'][1]['seeds'],[302,303]);self.assertEqual(dagger['seeds'],[300,303])
+        self.assertEqual(dagger['decisions'],dagger['rounds'][1]['decisions_total'])
+
+    def test_stateless_teacher_labels_any_state_without_memory(self):
+        from drift_kernel.corner_teacher import CornerTeacher
+        env=self.make_env();teacher=CornerTeacher()
+        for _ in range(15):env.step([1,0,0,1,0])
+        saved=env.snapshot();first=teacher.act(env)
+        for _ in range(10):teacher.act(env)
+        env.restore(saved);self.assertEqual(CornerTeacher().act(env),first)
 
 
 if __name__=='__main__':unittest.main()

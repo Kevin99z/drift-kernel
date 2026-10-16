@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import signal
 import statistics
 import subprocess
 import sys
@@ -91,25 +92,29 @@ def checkpoint_metadata(config,skill,observations,seed,temperature=None,reward_p
             'selection_objective':'Mean start-to-fixed-finish seconds; failures cost20s.'}
 
 
-def teacher_warmstart(model,config,skill,params,seeds,epochs,reward_preset,milestones,gamma):
-    """Behaviour-clone the actor and fit the critic on scripted-driver returns before PPO."""
-    env=FrozenCornerEnv(config,skill,require_exit=True,reward_preset=reward_preset,milestones=milestones)
-    teacher=CornerTeacher(params);observations=[];actions=[];returns=[];episodes=[]
-    try:
-        for i,seed in enumerate(seeds):
-            start=len(observations)
-            info,rewards=run_episode(env,teacher,int(seed),i%2,True,observations,actions)
-            value=0.;discounted=[]
-            for reward in reversed(rewards):value=reward+gamma*value;discounted.append(value)
-            returns.extend(reversed(discounted))
-            episodes.append({'seed':int(seed),'is_success':info['is_success'],'segment_seconds':info['segment_seconds'],
-                             'transition_stage':info['transition_stage'],'decisions':len(observations)-start})
-    finally:env.close()
-    policy=model.policy;policy.set_training_mode(True)
-    x=torch.as_tensor(np.asarray(observations),dtype=torch.float32);y=torch.as_tensor(np.asarray(actions),dtype=torch.int64)
-    target=torch.as_tensor(np.asarray(returns),dtype=torch.float32)
+def _collect(env,teacher,seeds,model,beta,rng,gamma,data):
+    """Roll out a teacher/actor mixture; every visited state is labelled with the teacher action."""
+    episodes=[]
+    for i,seed in enumerate(seeds):
+        obs,_=env.reset(seed=int(seed),options={'randomize':True,'corner_index':i%2});teacher.reset()
+        done=False;rewards=[];start=len(data['x'])
+        while not done:
+            label=teacher.act(env);data['x'].append(obs);data['y'].append(label)
+            action=label if model is None or rng.random()<beta else model.predict(obs,deterministic=True)[0]
+            obs,reward,term,trunc,info=env.step(action);rewards.append(reward);done=term or trunc
+        value=0.;discounted=[]
+        for reward in reversed(rewards):value=reward+gamma*value;discounted.append(value)
+        data['returns'].extend(reversed(discounted))
+        episodes.append({'seed':int(seed),'is_success':info['is_success'],'segment_seconds':info['segment_seconds'],
+                         'transition_stage':info['transition_stage'],'decisions':len(data['x'])-start})
+    return episodes
+
+
+def _fit(policy,data,epochs,generator):
+    policy.set_training_mode(True)
+    x=torch.as_tensor(np.asarray(data['x']),dtype=torch.float32);y=torch.as_tensor(np.asarray(data['y']),dtype=torch.int64)
+    target=torch.as_tensor(np.asarray(data['returns']),dtype=torch.float32)
     optimizer=torch.optim.Adam(policy.parameters(),lr=1e-3);history=[]
-    generator=torch.Generator().manual_seed(int(seeds[0]))
     for epoch in range(epochs):
         order=torch.randperm(len(x),generator=generator);totals=[0.,0.]
         for batch in order.split(256):
@@ -121,11 +126,34 @@ def teacher_warmstart(model,config,skill,params,seeds,epochs,reward_preset,miles
     policy.set_training_mode(False)
     with torch.no_grad():
         predicted=policy.get_distribution(x).get_actions(deterministic=True)
-    agreement=float((predicted==y).all(dim=1).float().mean())
-    successes=sum(e['is_success'] for e in episodes)
-    return {'controller':'scripted reference driver (not PPO)','params':asdict(params),'seeds':[int(seeds[0]),int(seeds[-1])],
-            'episodes':len(episodes),'teacher_successes':successes,'decisions':len(x),'epochs':epochs,
-            'greedy_action_agreement':agreement,'loss_history':history,'teacher_episodes':episodes}
+    return history,float((predicted==y).all(dim=1).float().mean())
+
+
+def teacher_warmstart(model,config,skill,params,seeds,epochs,reward_preset,milestones,gamma,dagger_rounds=0):
+    """Behaviour-clone the actor and fit the critic on scripted-driver returns before PPO.
+
+    Optional DAgger rounds roll out on fresh consecutive seeds after the demonstrations;
+    the teacher share halves each round.
+    """
+    env=FrozenCornerEnv(config,skill,require_exit=True,reward_preset=reward_preset,milestones=milestones)
+    teacher=CornerTeacher(params);data={'x':[],'y':[],'returns':[]};rounds=[]
+    rng=np.random.default_rng(int(seeds[0]));generator=torch.Generator().manual_seed(int(seeds[0]))
+    count=len(seeds);first=int(seeds[0])
+    try:
+        for round_index in range(dagger_rounds+1):
+            beta=1. if round_index==0 else .5**round_index
+            round_seeds=range(first+round_index*count,first+(round_index+1)*count)
+            episodes=_collect(env,teacher,round_seeds,model if round_index else None,beta,rng,gamma,data)
+            history,agreement=_fit(model.policy,data,epochs,generator)
+            rounds.append({'round':round_index,'teacher_probability':beta,'seeds':[round_seeds[0],round_seeds[-1]],
+                           'rollout_successes':sum(e['is_success'] for e in episodes),'episodes':episodes,
+                           'decisions_total':len(data['x']),'greedy_action_agreement':agreement,'loss_history':history})
+    finally:env.close()
+    return {'controller':'scripted reference driver (not PPO)','params':asdict(params),
+            'seeds':[first,first+(dagger_rounds+1)*count-1],'episodes':count*(dagger_rounds+1),
+            'teacher_successes':rounds[0]['rollout_successes'],'decisions':len(data['x']),'epochs':epochs,
+            'dagger_rounds':dagger_rounds,'greedy_action_agreement':rounds[-1]['greedy_action_agreement'],
+            'rounds':rounds}
 
 
 def load_corner_policy(path,config,skill):
@@ -203,12 +231,14 @@ def main():
     p.add_argument('--milestones',action='store_true',help='One-time bounded transition milestones (training reward only)')
     p.add_argument('--teacher-episodes',type=int,default=0,help='Scripted-driver episodes for actor/critic warm start')
     p.add_argument('--teacher-params',type=json.loads,default={});p.add_argument('--teacher-epochs',type=int,default=30)
-    p.add_argument('--teacher-seed',type=int,default=200000);p.add_argument('--learning-rate',type=float,default=3e-4)
+    p.add_argument('--teacher-seed',type=int,default=200000);p.add_argument('--teacher-dagger',type=int,default=0)
+    p.add_argument('--learning-rate',type=float,default=3e-4)
     p.add_argument('--ent-coef',type=float,default=.01)
     args=p.parse_args()
     if min(args.steps,args.checkpoint_period,args.validation_episodes,args.envs,args.threads,args.episodes)<=0 or args.warmup_steps<0 or args.envs>32:
         p.error('Positive bounded training/evaluation counts required')
-    if args.teacher_episodes<0 or args.teacher_epochs<=0 or not args.learning_rate>0 or args.ent_coef<0:p.error('Invalid warm-start or optimizer settings')
+    if (args.teacher_episodes<0 or args.teacher_epochs<=0 or args.teacher_dagger<0 or (args.teacher_dagger and not args.teacher_episodes)
+            or not args.learning_rate>0 or args.ent_coef<0):p.error('Invalid warm-start or optimizer settings')
     if args.teacher_episodes and args.resume:p.error('Teacher warm start only applies to a fresh policy')
     if args.eval_only and not args.resume:p.error('--eval-only requires --resume')
     torch.set_num_threads(args.threads);config=load_config(args.config);skill=FrozenCountersteer.load(args.skill,config)
@@ -223,6 +253,8 @@ def main():
     manifest_path=args.output/'run-manifest.json'
     manifest=run_manifest(args,config,skill)
     manifest_path.write_text(json.dumps(manifest,indent=2)+'\n')
+    def terminate(signum,_frame):raise KeyboardInterrupt(f'signal {signum}')
+    for number in (signal.SIGTERM,signal.SIGHUP):signal.signal(number,terminate)
     try:
         summary=train(args,config,skill)
     except BaseException as error:
@@ -245,7 +277,8 @@ def run_manifest(args,config,skill):
             'implementation_hash':corner_hash(),'config_hash':configuration_hash({**config,'dt':1/60}),
             'skill_fingerprint':skill.fingerprint,
             'seeds':{'policy':args.seed,'validation':[args.validation_seed,args.validation_seed+args.validation_episodes-1],
-                     'teacher':[args.teacher_seed,args.teacher_seed+args.teacher_episodes-1] if args.teacher_episodes else None,
+                     'teacher':([args.teacher_seed,args.teacher_seed+args.teacher_episodes*(args.teacher_dagger+1)-1]
+                                if args.teacher_episodes else None),
                      'training_resets':'SB3 DummyVecEnv seeded from the policy seed; randomized starts'}}
 
 
@@ -269,9 +302,10 @@ def train(args,config,skill):
     if args.teacher_episodes:
         warmstart=teacher_warmstart(model,config,skill,TeacherParams(**args.teacher_params),
                                     range(args.teacher_seed,args.teacher_seed+args.teacher_episodes),args.teacher_epochs,
-                                    args.reward_preset,milestones,model.gamma)
+                                    args.reward_preset,milestones,model.gamma,args.teacher_dagger)
         (args.output/'teacher-warmstart.json').write_text(json.dumps(warmstart,indent=2)+'\n')
-        print('CORNER_TEACHER '+json.dumps({k:v for k,v in warmstart.items() if k not in ('loss_history','teacher_episodes')}),flush=True)
+        print('CORNER_TEACHER '+json.dumps({**{k:v for k,v in warmstart.items() if k!='rounds'},
+              'rounds':[{k:r[k] for k in ('round','teacher_probability','rollout_successes','greedy_action_agreement')} for r in warmstart['rounds']]}),flush=True)
     if args.resume or warmstart:
         callback.init_callback(model);callback.validate() # Record the starting policy before any PPO update.
     if args.warmup_steps and not args.resume:model.learn(args.warmup_steps)

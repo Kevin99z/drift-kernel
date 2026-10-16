@@ -13,6 +13,8 @@ from pathlib import Path
 
 from .countersteer import slip_angle
 
+CALL_LIMIT_METRES = 120.  # stop regulating a drift (and stop calling) this far past the vertex
+
 
 @dataclass(frozen=True)
 class TeacherParams:
@@ -30,11 +32,12 @@ class TeacherParams:
 
 
 class CornerTeacher:
+    """Stateless: each action depends only on the current native state and wrapper flags,
+    so it can also label states visited by another policy (DAgger)."""
     def __init__(self,params=TeacherParams()):
-        self.params=params;self.reset()
+        self.params=params
 
-    def reset(self):
-        self.phase='approach';self.held=0
+    def reset(self):pass
 
     def _follow(self,env,state):
         p=env.base.projection;q=env.course.sample(p.s+self.params.look_metres)
@@ -44,24 +47,24 @@ class CornerTeacher:
 
     def act(self,env):
         """Return [steer+1, brake, drift, nitrogen, small_boost] for the current decision."""
-        state=env.state;params=self.params
+        state=env.state;params=self.params;control=env.controller
         target,corner_turn=env.course.right_angle_corners[env.last_info['target_corner_index']]
         turn=1 if corner_turn>0 else -1
         offset=(env.base.projection.s-target+env.course.length/2)%env.course.length-env.course.length/2
         steer=self._follow(env,state);drift=0
-        if self.phase=='approach' and offset>=-params.initiate_metres:self.phase='initiate'
-        if self.phase=='initiate':
-            steer=turn;drift=1;self.held+=1
-            if self.held>=params.hold_decisions:self.phase='sustain'
-        elif self.phase=='sustain':
-            if state['phase']=='grip' and not env.controller.active:
-                self.phase='lost'
-            else:
-                angle=-turn*math.degrees(slip_angle(state))
-                steer=turn if angle<params.target_slip_degrees else (
-                    -turn if params.regulation=='opposite' and angle>=params.target_slip_degrees+6 else 0)
-                if env.controller.available_ticks(state) and env.drag_seen and offset>=params.call_metres:
-                    steer=-turn;drift=1;self.phase='called'
+        hold_seconds=3*params.hold_decisions/60
+        if control.active or control.calls:
+            pass
+        elif state['phase']=='grip':
+            if -params.initiate_metres<=offset<0:steer=turn;drift=1
+        elif state['phase'] in ('trigger','held') and state['driftTime']<hold_seconds-1e-9:
+            steer=turn;drift=1
+        elif -params.initiate_metres<=offset<=CALL_LIMIT_METRES:
+            angle=-turn*math.degrees(slip_angle(state))
+            steer=turn if angle<params.target_slip_degrees else (
+                -turn if params.regulation=='opposite' and angle>=params.target_slip_degrees+6 else 0)
+            if control.available_ticks(state) and env.drag_seen and offset>=params.call_metres:
+                steer=-turn;drift=1
         return [steer+1,0,drift,int(offset>=params.nitro_metres),1]
 
 
