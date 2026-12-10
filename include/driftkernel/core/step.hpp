@@ -60,9 +60,18 @@ template <class R> DK_HD int telemetryError(const TelemetryT<R>& t) {
  return ErrNone;
 }
 
-template <class R> DK_HD void landingDrift(StateT<R>& s, const Input& input, const ParamsT<R>& p) {
- if(!s.grounded||s.ahead||s.returnProtectLatched||!input.drift||input.steer==0||m::hypot(s.velocity.x,s.velocity.z)<p.minDriftSpeed)return;
- const R side=s.velocity.x*m::cos(s.heading)-s.velocity.z*m::sin(s.heading);
+template <class R> DK_HD V3T<R> worldVelocity(const StateT<R>& s) {
+ return {{s.velocity.x,s.verticalVelocity,s.velocity.z}};
+}
+
+template <class R> DK_HD void landingDrift(StateT<R>& s, const StateT<R>& incoming, const Input& input, const ParamsT<R>& p) {
+ if(!s.grounded||s.ahead||s.returnProtectLatched||!input.drift||input.steer==0)return;
+ // Use the approach velocity projected onto the kart's plane. The contact
+ // response may already have removed a component or slowed the kart.
+ const auto axes=bodyAxes(incoming);
+ const auto velocity=worldVelocity(incoming);
+ const R side=dot(velocity,axes.right),forward=dot(velocity,axes.front);
+ if(m::hypot(side,forward)<p.minDriftSpeed)return;
  const int direction=approximatelyZero(side)?0:side>0?-1:1;
  s.phase=PhaseId::trigger;s.triggerType=input.steer==direction?5:4;s.driftTime=0;s.totalDriftTime=0;s.nitroDriftTime=0;
  s.driftDirection=input.steer;s.lastDriftSteer=input.steer;s.returnDirection=direction;s.forceSlip=false;s.ahead=false;s.previousTrigger=true;s.hasTriggerCuttingOper=false;s.smallBoostQualified=false;
@@ -72,8 +81,15 @@ template <class R> DK_HD TelemetryT<R> telemetry(const StateT<R>& s, const Input
                                                  const SurfaceT<R>* surface = nullptr) {
  using namespace curve;
  const R fx=m::sin(s.heading),fz=m::cos(s.heading),rx=fz,rz=-fx;
- TelemetryT<R> t;t.speed=m::hypot(s.velocity.x,s.velocity.z);t.longitudinalSpeed=s.velocity.x*fx+s.velocity.z*fz;
- const R lateral=s.velocity.x*rx+s.velocity.z*rz;
+ const bool tilted=s.pitch!=0||s.roll!=0;
+ const bool slopedContact=surface&&surface->nativeContact&&s.groundContact
+  &&(s.groundContact->normal[0]!=0||s.groundContact->normal[2]!=0);
+ const auto velocity=worldVelocity(s);
+ const auto axes=tilted?bodyAxes(s):BodyAxesT<R>{{},{{rx,0,rz}},{{0,1,0}},{{fx,0,fz}}};
+ TelemetryT<R> t;
+ const R lateral=tilted?dot(velocity,axes.right):s.velocity.x*rx+s.velocity.z*rz;
+ t.longitudinalSpeed=tilted?dot(velocity,axes.front):s.velocity.x*fx+s.velocity.z*fz;
+ t.speed=tilted?m::hypot(lateral,t.longitudinalSpeed):m::hypot(s.velocity.x,s.velocity.z);
  t.sideSlip=approximatelyZero(t.speed)?R(0):lateral/t.speed;t.slipAngle=t.speed>R(1e-9)?m::atan2(lateral,t.longitudinalSpeed):R(0);
  if(!s.grounded){
   t.driveForce=(input.throttle||input.brake)?p.airDriveForce*(input.brake?-1:1):R(0);
@@ -109,14 +125,35 @@ template <class R> DK_HD TelemetryT<R> telemetry(const StateT<R>& s, const Input
  const R limitedAngle=m::min(m::abs(t.slipAngle),R(piValue)/2),sn=m::sin(limitedAngle);
  const R angleDrag=drifting?p.driftAngleDrag*sn*sn:R(0),steerDrag=rr&&input.steer*t.sideSlip>0?p.counterSteerDrag:R(0);
  const R speedDrag=rr?curveAt(p,forceDriftGroundResistByFactorCurve,kmh):R(0);
- t.dragForce=p.linearDrag*t.speed+groundDrag*(1+angleDrag+speedDrag+steerDrag)*t.speed*t.speed;
+ const R dragFactor=groundDrag*(1+angleDrag+speedDrag+steerDrag);
+ const bool verticalMotion=tilted||s.verticalVelocity!=0;
+ const R worldSpeed=verticalMotion?length(velocity):t.speed;
+ t.dragForce=p.linearDrag*worldSpeed+dragFactor*worldSpeed*worldSpeed;
  const auto wheels=wheelForces(s,input,p,t,returning,resistance.phase);
  t.frontForce=wheels.frontForce;t.rearForce=wheels.rearForce;t.yawDamping=wheels.yawDamping;t.wheelScale=wheels.wheelScale;
  t.yawTorque=R(.5)*(t.frontForce-t.rearForce)-t.yawDamping*s.yawRate;
- const R resistanceScale=t.speed>R(1e-9)?t.dragForce/t.speed:R(0),horizontal=t.driveForce*m::cos(s.pitch)-wheels.tireDragForce;
- V3T<R> force{{fx*horizontal+rx*wheels.lateralForce-s.velocity.x*resistanceScale,0,fz*horizontal+rz*wheels.lateralForce-s.velocity.z*resistanceScale}};
+ const R resistanceScale=worldSpeed>R(1e-9)?t.dragForce/worldSpeed:R(0);
  const bool suppress=input.brake&&s.velocity.x*s.velocity.x+s.verticalVelocity*s.verticalVelocity+s.velocity.z*s.velocity.z<=scalarAt(p,scalar::contact_brakeNoGravitySpeed);
- force[1]=t.driveForce*m::sin(s.pitch)-p.linearDrag*s.verticalVelocity-(suppress?R(0):p.mass*49*R(.800000011920929));
+ const R gravity=suppress?R(0):p.mass*49*R(.800000011920929);
+ V3T<R> force;
+ if(tilted||slopedContact){
+  auto traction=axes.front;
+  if(surface&&surface->nativeContact&&s.groundContact){
+   const auto tangent=cross(axes.right,s.groundContact->normal);
+   const R magnitude=length(tangent);
+   if(magnitude>R(1e-9))traction=scale(tangent,R(1)/magnitude);
+  }
+  force=scale(traction,t.driveForce);
+  force=add(force,axes.front,-wheels.tireDragForce);
+  force=add(force,axes.right,wheels.lateralForce);
+  force=add(force,velocity,-resistanceScale);
+  force[1]-=gravity;
+ }else{
+  const R horizontal=t.driveForce-wheels.tireDragForce;
+  force={{fx*horizontal+rx*wheels.lateralForce-s.velocity.x*resistanceScale,
+   -s.verticalVelocity*resistanceScale-gravity,
+   fz*horizontal+rz*wheels.lateralForce-s.velocity.z*resistanceScale}};
+ }
  if(!surface||!surface->nativeContact)force=projectToSurface(force,surface?*surface:sampleTerrain(s.position,p.terrainMode));
  t.totalForce={force[0],force[2]};t.acceleration={force[0]/p.mass,force[2]/p.mass};t.verticalAcceleration=force[1]/p.mass;return t;
 }
@@ -125,14 +162,17 @@ template <class R> DK_HD TelemetryT<R> telemetry(const StateT<R>& s, const Input
 // dt drives the double clocks; physics uses it rounded to R.
 template <class R> DK_HD StepResultT<R> step(StateT<R> state, const Input& input, const ParamsT<R>& p, Time dt, const WorldView<R>* world, Err& e) {
  const R rdt=R(dt);
- const bool wasGrounded=state.grounded;
+ const StateT<R> incoming=state;
+ const bool wasGrounded=incoming.grounded;
  if(world){state=worldPrepare(*world,state,p,rdt,e);if(e)return {state,{}};}
- if(world&&!wasGrounded)landingDrift(state,input,p);
+ if(world&&!wasGrounded)landingDrift(state,incoming,input,p);
  if(input.brake){state.boostRemaining=0;state.smallBoostRemaining=0;state.startBoostRemaining=0;state.smallBoostNitroQueued=false;}
  const bool requested=input.boost&&!input.brake;
  SurfaceT<R> surface;const SurfaceT<R>* sp=nullptr;if(world){surface=worldSample(*world,state,e);sp=&surface;if(e)return {state,{}};}
  const auto initial=telemetry(state,input,p,state,sp);if(int c=telemetryError(initial)){e.fail(c);return {state,initial};}
  StateT<R> boosted=requestNitro(state,requested,p);if(boosted.boostRemaining>0)boosted.startBoostRemaining=0;
+ const bool changedSteer=input.steer!=state.previousSteer;
+ if(changedSteer)boosted.steerCurveHighAngle=foldedAngle(state.previousSlipAngle)>52*R(piValue)/180;
  StateT<R> next=state.grounded?updateDriftPhase(boosted,input,p,initial,dt):boosted;
  updateSmallBoost(state,next,input,p,initial,dt);
  const bool autoBlocked=next.boostRemaining>0||next.smallBoostRemaining>0||next.startBoostRemaining>0;
@@ -140,7 +180,7 @@ template <class R> DK_HD StepResultT<R> step(StateT<R> state, const Input& input
  if(world){surface=worldSample(*world,next,e);sp=&surface;if(e)return {next,initial};}
  const auto forces=telemetry(next,input,p,resistance,sp);if(int c=telemetryError(forces)){e.fail(c);return {next,forces};}next.phase=resistance.phase;
  Vec2T<R> velocity{state.velocity.x+forces.acceleration.x*rdt,state.velocity.z+forces.acceleration.z*rdt};
- const R speed=m::hypot(velocity.x,velocity.z),limit=next.phase!=PhaseId::grip?p.driftMaxSpeed:next.boostRemaining>0?p.boostMaxSpeed:p.maxSpeed,growth=m::max(initial.speed,limit);
+ const R speed=m::hypot(velocity.x,velocity.z),limit=next.phase!=PhaseId::grip?p.driftMaxSpeed:next.boostRemaining>0?p.boostMaxSpeed:p.maxSpeed,growth=m::max(m::hypot(state.velocity.x,state.velocity.z),limit);
  if(state.grounded&&speed>growth&&speed>0){const R scale=growth/speed;velocity.x*=scale;velocity.z*=scale;}
  next.yawRate=integrateYaw(state.yawRate,R(.5)*(forces.frontForce-forces.rearForce),forces.yawDamping,p.mass,rdt);
  next.velocity=velocity;next.position={state.position.x+velocity.x*rdt,state.position.z+velocity.z*rdt};
@@ -150,15 +190,17 @@ template <class R> DK_HD StepResultT<R> step(StateT<R> state, const Input& input
   next=worldConstrain(*world,state,next,(next.verticalVelocity-state.verticalVelocity)/rdt,dt,p,input.drift,true,e);if(e)return {next,forces};
  }else advanceContact(state,next,p.terrainMode,forces.verticalAcceleration,dt,p,input.drift);
  if(!world){if(!next.grounded&&state.pitch>0)next.targetPitch-=p.airPitchSpeed*rdt;
-  next.pitch=state.pitch+(next.targetPitch-state.pitch)*m::min(R(1.),10*rdt);if(!wasGrounded)landingDrift(next,input,p);}
- next.previousSlipAngle=initial.slipAngle;next.previousSteer=input.steer;next.steerTime+=dt;
+  next.pitch=state.pitch+(next.targetPitch-state.pitch)*m::min(R(1.),10*rdt);if(!wasGrounded)landingDrift(next,incoming,input,p);}
+ next.previousSlipAngle=initial.slipAngle;next.previousSteer=input.steer;
+ // Forces consume the elapsed time from the last completed step.
+ next.steerTime=changedSteer?Time(0):state.steerTime+dt;
  next.previousSideSlip=initial.sideSlip;next.previousVelocityRatio=velocityRatio(initial);
  next.timeSinceDriftEnd+=dt;next.postDriftDragTime+=dt;
  const auto remaining=[dt](Time value){const Time v=value-dt;return v>dt*Time(1e-9)?v:Time(0);};
  next.boostRemaining=remaining(next.boostRemaining);next.startBoostRemaining=remaining(next.startBoostRemaining);next.smallBoostRemaining=remaining(next.smallBoostRemaining);
  next.previousDrift=input.drift;next.previousBoost=input.boost;++next.tick;
  next=requestNitro(next,requested,p);
- StateT<R> gather=next;gather.grounded=state.grounded&&next.grounded;gather.velocity=state.velocity;gather.verticalVelocity=state.verticalVelocity;gather.heading=state.heading;
+ StateT<R> gather=next;gather.grounded=state.grounded&&next.grounded;gather.velocity=incoming.velocity;gather.verticalVelocity=incoming.verticalVelocity;gather.heading=incoming.heading;
  collectNitro(gather,p,dt,!autoBlocked);
  // Copy only the nitrogen manager's fields; PipeValues above deliberately use the old pose.
  next.boostRemaining=gather.boostRemaining;next.nitroGauge=gather.nitroGauge;next.nitroPending=gather.nitroPending;next.nitroFullTime=gather.nitroFullTime;

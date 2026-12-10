@@ -88,9 +88,6 @@ template <class R> DK_HD StateT<R> updateDriftPhase(const StateT<R>& state, cons
   s.returnDirection = lateralDirection;
  }
  if (!input.drift) s.returnProtectLatched = false;
- if (input.steer != state.previousSteer) {
-  s.steerTime = 0; s.steerCurveHighAngle = foldedAngle(k.slipAngle) > 52*R(piValue)/180;
- }
  const auto begin = [&](R type) {
   s.phase = PhaseId::trigger; s.triggerType = type; s.driftTime = 0; s.driftDirection = input.steer;
   s.returnDirection = lateralDirection;

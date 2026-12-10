@@ -150,7 +150,7 @@ class HumanWarmstartTests(unittest.TestCase):
 
     def record(self,limit=None):
         """A replay whose per-tick inputs are a scripted driver's 20Hz decisions from the training entry."""
-        from drift_kernel.corner_env import FrozenCornerEnv
+        from drift_kernel.corner_env import CORNER_TIMEOUT_SECONDS, FrozenCornerEnv
         from drift_kernel.corner_teacher import CornerTeacher,TeacherParams
         env=FrozenCornerEnv(self.config,self.skill,objective='race',track=self.track);self.addCleanup(env.close)
         env.reset(seed=0,options={'randomize':False,'entry_index':0});teacher=CornerTeacher(TeacherParams(exit_style='two_drift'))
@@ -160,7 +160,10 @@ class HumanWarmstartTests(unittest.TestCase):
         inputs=[{'tick':1+3*k,'input':{'steer':a[0]-1,'brake':bool(a[1]),'drift':bool(a[2]),'boost':bool(a[3]),'smallBoost':bool(a[4])}}
                 for k,a in enumerate(actions)]
         path=Path(self.folder.name)/'replay.json'
-        path.write_text(json.dumps({'actors':[{'inputs':inputs,'durationTicks':limit or 3*len(actions)+60}]}))
+        # A perturbed start can run longer than the recorded fixed finish.
+        # Keep the synthetic record available through the full episode budget.
+        duration=limit if limit is not None else max(3*len(actions)+60,round(CORNER_TIMEOUT_SECONDS*60)+3)
+        path.write_text(json.dumps({'actors':[{'inputs':inputs,'durationTicks':duration}]}))
         return path,actions,info
 
     def test_fixed_rollout_reproduces_the_recording_and_labels_its_requests(self):

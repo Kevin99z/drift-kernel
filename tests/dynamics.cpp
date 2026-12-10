@@ -53,5 +53,60 @@ int main() {
   assert(integrateYaw(2,0,100,12,1)==0);
   assert(integrateYaw(2,-3,100,12,1)==-3);
   assert(integrateYaw(-2,0,100,12,1)==0);
+  // Motion along a pitched kart's forward axis should read its full local speed.
+  State slope;
+  slope.pitch=pi/6;
+  slope.velocity.z=20*std::cos(slope.pitch);
+  slope.verticalVelocity=20*std::sin(slope.pitch);
+  Surface contact{0,0,0,true};
+  const auto slopeTelemetry=telemetry(slope,Input{},p,slope,&contact);
+  assert(std::abs(slopeTelemetry.speed-20)<1e-12);
+  assert(std::abs(slopeTelemetry.longitudinalSpeed-20)<1e-12);
+  assert(std::abs(slopeTelemetry.sideSlip)<1e-12);
+
+  // A banked chassis applies the lateral tire force along its local right axis.
+  State bank;
+  bank.roll=pi/6;
+  bank.velocity={20*std::cos(bank.roll),0};
+  bank.verticalVelocity=20*std::sin(bank.roll);
+  Parameters bankParams=p;
+  bankParams.linearDrag=bankParams.quadraticDrag=0;
+  const auto bankTelemetry=telemetry(bank,Input{},bankParams,bank,&contact);
+  const double lateralForce=bankTelemetry.frontForce+bankTelemetry.rearForce;
+  const double gravity=bankParams.mass*49*.800000011920929;
+  assert(std::abs(bankTelemetry.sideSlip-1)<1e-12);
+  assert(std::abs(bankTelemetry.verticalAcceleration*bankParams.mass+gravity-lateralForce*std::sin(bank.roll))<1e-10);
+
+  // A direction change uses the preceding hold duration for its force step.
+  Parameters timed=p;
+  timed.driftMaxGauge=10;
+  timed.nitroSlots=1;
+  timed.maxSpeed=100;
+  timed.profile.curves["noramlStatesSteerFactorByTimeCurve"]={{0,0,0,0},{.1,1,0,0}};
+  State steering;
+  steering.velocity.z=20;
+  steering.previousSteer=-1;
+  steering.steerTime=.1;
+  Input turn;
+  turn.steer=1;
+  const auto changed=step(steering,turn,timed,.02);
+  State reset=steering;
+  reset.steerTime=0;
+  const auto earlyReset=step(reset,turn,timed,.02);
+  assert(changed.state.steerTime==0);
+  assert(std::abs(changed.state.yawRate-2*earlyReset.state.yawRate)<1e-12);
+  assert(changed.state.yawRate>0);
+  assert(step(changed.state,turn,timed,.02).state.steerTime==.02);
+
+  // The landing impulse can alter heading-relative motion. Classify from approach.
+  State incoming;
+  incoming.grounded=false;
+  incoming.velocity={-12,3};
+  State landed;
+  landed.velocity={0,3};
+  turn.drift=true;
+  core::landingDrift(landed,incoming,turn,*resolveParameters<double>(timed));
+  assert(landed.phase=="trigger" && landed.returnDirection==1);
+
   std::cout << "dynamics checks passed\n";
 }
