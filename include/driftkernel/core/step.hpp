@@ -24,7 +24,8 @@ template <class R> DK_HD void advanceContact(const StateT<R>& old, StateT<R>& s,
    if(z>60&&z<90&&old.height+(s.height-old.height)*t<h-R(1e-7)&&t<first){first=t;axis=0;coordinate=edge+side*R(1e-7);normal={{side,0,0}};}
   }}
   if(axis>=0){if(axis==0)s.position.x=coordinate;else s.position.z=coordinate;
-   const V3T<R> v=wallVelocity(V3T<R>{{s.velocity.x,s.verticalVelocity,s.velocity.z}},normal,s,p,drift);s.velocity={v[0],v[2]};s.verticalVelocity=v[1];}
+   bool pushed=false;const V3T<R> v=wallVelocity(V3T<R>{{s.velocity.x,s.verticalVelocity,s.velocity.z}},normal,s,p,drift,false,static_cast<const V3T<R>*>(nullptr),&pushed);s.velocity={v[0],v[2]};s.verticalVelocity=v[1];
+   if(pushed)wallHitGauge(s,p);}
  }
  const auto surface=sampleTerrain(s.position,mode);
  if(old.grounded&&surface.height<s.height-R(1e-6)){s.grounded=false;s.airTime=dt;}
@@ -45,6 +46,7 @@ template <class R> DK_HD int stateError(const StateT<R>& s) {
  if(s.phase==PhaseId::invalid)return ErrPhase;
  const R directions[]={s.previousSteer,s.driftDirection,s.lastDriftSteer,s.returnSteer,s.returnDirection,s.lastReleaseDriftDirection,s.smallBoostReleaseSteer,s.nitroLastDirection};
  for(R d:directions)if(!integral(d,R(-1),R(1)))return ErrDirection;
+ if(!m::isfinite(s.nitroCollisionCooldown))return ErrNonfinite;
  const R counts[]={s.tick,s.landings,s.retriggers,s.nitroStock,s.nitroCollected,s.nitroUsed,s.nitroWasted,s.smallBoostUsed,s.nitroReverseBonuses,s.startBoostUsed};
  for(R count:counts)if(!integral(count,R(0),R(9007199254740991.)))return ErrCounter;
  if(s.groundContact){const auto& g=*s.groundContact;if(!integral(g.count,R(0),R(4)))return ErrContactCount;
@@ -205,7 +207,7 @@ template <class R> DK_HD StepResultT<R> step(StateT<R> state, const Input& input
  // Copy only the nitrogen manager's fields; PipeValues above deliberately use the old pose.
  next.boostRemaining=gather.boostRemaining;next.nitroGauge=gather.nitroGauge;next.nitroPending=gather.nitroPending;next.nitroFullTime=gather.nitroFullTime;
  next.nitroStock=gather.nitroStock;next.nitroCollected=gather.nitroCollected;next.nitroUsed=gather.nitroUsed;next.nitroWasted=gather.nitroWasted;
- next.nitroDriftTime=gather.nitroDriftTime;next.nitroLastDirection=gather.nitroLastDirection;next.nitroDirectionTime=gather.nitroDirectionTime;next.nitroReverseBonuses=gather.nitroReverseBonuses;
+ next.nitroDriftTime=gather.nitroDriftTime;next.nitroLastDirection=gather.nitroLastDirection;next.nitroDirectionTime=gather.nitroDirectionTime;next.nitroReverseBonuses=gather.nitroReverseBonuses;next.nitroCollisionCooldown=gather.nitroCollisionCooldown;
  next=requestNitro(next,requested,p);if(next.boostRemaining>0)next.startBoostRemaining=0;
  if(!input.brake)finishNitroSmallBoost(next,p);
  if(state.grounded&&next.grounded){next.driftTime=next.phase==PhaseId::grip?Time(0):next.driftTime+dt;next.totalDriftTime=next.phase==PhaseId::grip?Time(0):next.totalDriftTime+dt;}

@@ -16,6 +16,7 @@ template <class To, class From> StateT<To> convertState(const StateT<From>& s) {
 #define DK_NUM(k) o.k = static_cast<decltype(o.k)>(s.k);  // Time clocks stay double
  DK_STATE_NUMBERS(DK_NUM)
 #undef DK_NUM
+ o.nitroCollisionCooldown = s.nitroCollisionCooldown;
 #define DK_BOOL(k) o.k = s.k;
  DK_STATE_BOOLS(DK_BOOL)
 #undef DK_BOOL

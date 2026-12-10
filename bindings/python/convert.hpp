@@ -82,6 +82,7 @@ Parameters parseParameters(const py::dict& config) {
 #define READ_PARAM(k) if(d.contains(#k))p.k=field(d,#k);else if(std::string(#k)!="kartId"&&std::string(#k)!="physicsKartId"&&std::string(#k)!="autoGatherFactor"&&std::string(#k)!="startBoostDuration")throw py::value_error("Missing parameter: " #k);
  DK_PARAMETER_FIELDS(READ_PARAM)
 #undef READ_PARAM
+ if(d.contains("wallClearsDriftNitro"))p.wallClearsDriftNitro=field(d,"wallClearsDriftNitro");
  p.profile=parseProfile(get(config,"profile"));
  p.contact=parseProfile(get(config,"contact"));
  p.wall=parseProfile(get(config,"wall"));
@@ -99,6 +100,8 @@ State parseState(py::handle value) {
 #define READ_NUM(k) if(d.contains(#k))s.k=field(d,#k);
  DK_STATE_NUMBERS(READ_NUM)
 #undef READ_NUM
+ if(d.contains("nitroCollisionCooldown"))s.nitroCollisionCooldown=field(d,"nitroCollisionCooldown");
+ if(!(s.nitroCollisionCooldown>=0))throw py::value_error("Invalid nitro collision cooldown");
 #define READ_BOOL(k) if(d.contains(#k))s.k=boolean(d[#k]);
  DK_STATE_BOOLS(READ_BOOL)
 #undef READ_BOOL
@@ -134,6 +137,7 @@ py::dict serializeState(const State& s) {
 #define WRITE_NUM(k) d[#k]=s.k;
  DK_STATE_NUMBERS(WRITE_NUM)
 #undef WRITE_NUM
+ if(s.nitroCollisionCooldown!=0)d["nitroCollisionCooldown"]=s.nitroCollisionCooldown;  // absent before any wall push
 #define WRITE_BOOL(k) d[#k]=s.k;
  DK_STATE_BOOLS(WRITE_BOOL)
 #undef WRITE_BOOL

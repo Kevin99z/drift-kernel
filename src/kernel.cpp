@@ -6,6 +6,7 @@ template <class R> void resolveParameters(const Parameters& p,ParamsT<R>& r){
 #define DK_COPY(k) r.k=static_cast<R>(p.k);
  DK_PARAMETER_FIELDS(DK_COPY)
 #undef DK_COPY
+ r.wallClearsDriftNitro=static_cast<R>(p.wallClearsDriftNitro);
  for(int i=0;i<3;i++)r.collider.size[i]=static_cast<R>(p.collider.size[i]);
  r.collider.rootHeight=static_cast<R>(p.collider.rootHeight);
  for(int c=0;c<4;c++)for(int i=0;i<3;i++)r.collider.contactOffsets[c][i]=static_cast<R>(p.collider.contactOffsets[c][i]);
@@ -15,6 +16,7 @@ template <class R> void resolveParameters(const Parameters& p,ParamsT<R>& r){
  DK_TIME(smallBoostDoubleDuration) DK_TIME(reverseGatherMinTime)
 #undef DK_TIME
  r.time.startBoostTimeMs=p.profile.scalar("startBoostTime",1350);
+ r.time.driftGaugeColCD=p.profile.scalar("driftGaugeColCD",.25);
 #define DK_SCALAR(source,name,fallback) r.scalars[scalar::source##_##name]=static_cast<R>(p.source.scalar(#name,fallback));
  DK_SCALARS(DK_SCALAR)
 #undef DK_SCALAR
@@ -58,7 +60,8 @@ void validate(const Parameters& p,double dt){
  if(p.driftMaxGauge-p.driftGaugeMinus<=1||std::floor(p.nitroSlots)!=p.nitroSlots||p.nitroSlots<1)throw std::invalid_argument("Invalid nitrogen capacity.");
  validateProfile(p.profile);validateProfile(p.contact);validateProfile(p.wall);
  finite(p.collider.rootHeight);if(p.collider.rootHeight<0)throw std::invalid_argument("Invalid root height");for(double size:p.collider.size)if(!std::isfinite(size)||size<=0)throw std::invalid_argument("Invalid collider size");for(auto offset:p.collider.contactOffsets)for(double x:offset)finite(x);
- if((p.autoChangeGather!=0&&p.autoChangeGather!=1)||(p.driftReturnProtect!=0&&p.driftReturnProtect!=1)||(p.autoSmallBoost!=0&&p.autoSmallBoost!=1)||(p.terrainMode!=0&&p.terrainMode!=1))throw std::invalid_argument("Invalid boolean option.");
+ if((p.autoChangeGather!=0&&p.autoChangeGather!=1)||(p.driftReturnProtect!=0&&p.driftReturnProtect!=1)||(p.autoSmallBoost!=0&&p.autoSmallBoost!=1)||(p.terrainMode!=0&&p.terrainMode!=1)||(p.wallClearsDriftNitro!=0&&p.wallClearsDriftNitro!=1))throw std::invalid_argument("Invalid boolean option.");
+ if(!(p.profile.scalar("driftGaugeColCD",.25)>=0))throw std::invalid_argument("Invalid parameter: driftGaugeColCD");
 }
 Telemetry telemetry(const State& s,const Input& input,const Parameters& p,const State& resistance,const Surface* surface){
  return core::telemetry(s,input,*resolveParameters<double>(p),resistance,surface);

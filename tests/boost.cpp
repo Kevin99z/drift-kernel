@@ -108,10 +108,32 @@ void startBoostPriorityAndDurationGuard() {
  s.startBoostRemaining=.2;old=s;old.previousSmallBoost=false;updateSmallBoost(old,s,input,p,k,.01);
  assert(s.smallBoostUsed==1 && s.startBoostRemaining==0);near(tractionBoost(s,p),1.5);
 }
+void wallPushClearsUnsettledGauge() {
+ auto p=boostParameters();p.driftMaxGauge=100000;p.collider.size={1.6,1,2.4};
+ State old;old.phase="held";old.position={10.2,80};old.velocity={-30,0};old.nitroGauge=700;old.nitroPending=2500;old.nitroFullTime=.3;old.nitroStock=1;
+ State s=old;s.position={9.7,80};
+ advanceContact(old,s,1,0,1./60,p,true);
+ assert(s.position.x>10 && s.nitroPending==0 && s.nitroFullTime==0 && s.nitroGauge==700 && s.nitroStock==1 && s.nitroCollisionCooldown==.25);
+ p.wallClearsDriftNitro=0;s=old;s.position={9.7,80};
+ advanceContact(old,s,1,0,1./60,p,true);assert(s.position.x>10 && s.nitroPending==2500 && s.nitroCollisionCooldown==0);
+ // Manual native response fires; smart-assist ChangeVelByAssist does not.
+ p.wallClearsDriftNitro=1;p.profile.scalars["driftGaugeColCD"]=.5;State touching;touching.nitroPending=9;touching.velocity={0,10};
+ const auto ray=[](V3,V3 direction,double,std::uint32_t)->std::optional<Hit>{if(direction[2]>.99)return Hit{{0,1,1},{0,0,-1},1,14};return {};};
+ auto manual=resolveWallContact(touching,p,ray,{0,1,0},false,bodyAxes(touching),false);assert(manual.nitroPending==0 && manual.nitroCollisionCooldown==.5);
+ auto assisted=resolveWallContact(touching,p,ray,{0,1,0},false,bodyAxes(touching),true);assert(assisted.nitroPending==9 && assisted.nitroCollisionCooldown==0);
+}
+void collisionCooldownBlocksDriftGathering() {
+ auto p=boostParameters();p.driftMaxGauge=100000;State s;s.phase="held";s.velocity={10,0};s.nitroCollisionCooldown=.25;
+ for(int i=1;i<15;i++){collectNitro(s,p,1./60);assert(s.nitroPending==0);near(s.nitroDriftTime,i/60.);}
+ collectNitro(s,p,1./60);assert(s.nitroCollisionCooldown==0 && s.nitroPending>0);
+ s.nitroCollisionCooldown=.25;s.phase="grip";const double pending=s.nitroPending;collectNitro(s,p,1./60,false);
+ assert(s.nitroCollisionCooldown==.25 && s.nitroGauge==pending && s.nitroPending==0);
+}
 }
 void runBoostTests() {
  nitroRequestExpiresBeforeReuse();airborneFilledGaugeConvertsOnlyOnce();driftGaugeSettlesAfterTimerComparison();
  reversalAndFull3dAutoGather();releasedDriftQueuesThenReleasesDoubleSmallBoost();
  profileCurvesAndTriggerSubtypePrecedence();
  readyWindowPausesBehindNitroAndSurvivesFlight();startBoostPriorityAndDurationGuard();
+ wallPushClearsUnsettledGauge();collisionCooldownBlocksDriftGathering();
 }

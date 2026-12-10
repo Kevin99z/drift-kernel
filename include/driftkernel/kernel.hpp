@@ -34,6 +34,7 @@ struct Parameters {
 #define DK_FIELD(k) double k=0;
  DK_PARAMETER_FIELDS(DK_FIELD)
 #undef DK_FIELD
+ double wallClearsDriftNitro=1;  // optional in configurations; absent means on
  Profile profile,contact,wall;Collider collider;
  double scalar(const std::string& n,double f) const {return profile.scalar(n,f);}
  double curve(const std::string& n,double x) const {return profile.curve(n,x);}

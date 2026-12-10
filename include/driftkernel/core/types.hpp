@@ -201,7 +201,7 @@ using Time = double;
 struct Durations {
  Time triggerDuration = 0, minDriftDuration = 0, boostDuration = 0, startBoostDuration = 0, smallBoostDuration = 0,
       smallBoostMinDriftTime = 0, smallBoostWindow = 0, smallBoostDoubleCheckTime = 0, smallBoostDoubleDelay = 0,
-      smallBoostDoubleDuration = 0, reverseGatherMinTime = 0, startBoostTimeMs = 0;
+      smallBoostDoubleDuration = 0, reverseGatherMinTime = 0, startBoostTimeMs = 0, driftGaugeColCD = 0;
 };
 
 template <class R> struct Vec2T { R x = 0, z = 0; };
@@ -219,6 +219,7 @@ template <class R> struct ParamsT {
 #define DK_FIELD(k) R k = 0;
  DK_PARAMETER_FIELDS(DK_FIELD)
 #undef DK_FIELD
+ R wallClearsDriftNitro = 1;  // 1: a manual wall push discards unsettled drift gauge (boost.hpp wallHitGauge)
  ColliderT<R> collider;
  Durations time;  // the time parameters above, kept in Time for clock comparisons
  R scalars[scalar::Count];
@@ -252,6 +253,7 @@ template <class R> struct StateT {
  R nitroLastDirection = 0;
  Time nitroDirectionTime = 0;
  R nitroReverseBonuses = 0;
+ Time nitroCollisionCooldown = 0;  // native negative mGaugeInProgress: drift time left before gathering resumes
  R forcePathRevision = 0;
  R y = 0;
  R roll = 0;

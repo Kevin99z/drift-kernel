@@ -41,6 +41,7 @@ Parameters parameters(napi_env e,napi_value config){
 #define READ_PARAM(k) if(has(e,v,#k))p.k=field(e,v,#k);else if(std::string(#k)!="kartId"&&std::string(#k)!="physicsKartId"&&std::string(#k)!="autoGatherFactor"&&std::string(#k)!="startBoostDuration")throw std::invalid_argument("Missing parameter: " #k);
  DK_PARAMETER_FIELDS(READ_PARAM)
 #undef READ_PARAM
+ if(has(e,v,"wallClearsDriftNitro")&&type(e,get(e,v,"wallClearsDriftNitro"))!=napi_undefined)p.wallClearsDriftNitro=field(e,v,"wallClearsDriftNitro");
  p.profile=profile(e,get(e,config,"profile"));p.contact=profile(e,get(e,config,"contact"));p.wall=profile(e,get(e,config,"wall"));
  auto c=get(e,config,"collider");object(e,c);p.collider.size=vec(e,get(e,c,"size"));p.collider.rootHeight=field(e,c,"rootHeight");
  if(p.collider.rootHeight<0)throw std::invalid_argument("Invalid root height");for(auto s:p.collider.size)if(s<=0)throw std::invalid_argument("Invalid collider dimensions");
@@ -53,6 +54,8 @@ State state(napi_env e,napi_value v){
 #define READ_NUM(k) if(has(e,v,#k)&&type(e,get(e,v,#k))!=napi_undefined)s.k=field(e,v,#k);
  DK_STATE_NUMBERS(READ_NUM)
 #undef READ_NUM
+ if(has(e,v,"nitroCollisionCooldown")&&type(e,get(e,v,"nitroCollisionCooldown"))!=napi_undefined)s.nitroCollisionCooldown=field(e,v,"nitroCollisionCooldown");
+ if(!(s.nitroCollisionCooldown>=0))throw std::invalid_argument("Invalid nitro collision cooldown");
 #define READ_BOOL(k) if(has(e,v,#k))s.k=boolean(e,get(e,v,#k));
  DK_STATE_BOOLS(READ_BOOL)
 #undef READ_BOOL
@@ -79,6 +82,7 @@ napi_value state(napi_env e,const State& s){
 #define WRITE_NUM(k) set(e,v,#k,num(e,s.k));
  DK_STATE_NUMBERS(WRITE_NUM)
 #undef WRITE_NUM
+ if(s.nitroCollisionCooldown!=0)set(e,v,"nitroCollisionCooldown",num(e,s.nitroCollisionCooldown));  // absent before any wall push
 #define WRITE_BOOL(k) set(e,v,#k,bit(e,s.k));
  DK_STATE_BOOLS(WRITE_BOOL)
 #undef WRITE_BOOL

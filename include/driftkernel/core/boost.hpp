@@ -44,6 +44,14 @@ template <class R> DK_HD StateT<R> requestNitro(const StateT<R>& state, bool req
  return next;
 }
 
+// KartWallCol.ChangeGauge 0x14e3388 -> KartN2OMgr.HanleCollisionGauge 0x145fabc after a manual ChangeVel:
+// mGaugeInProgress=-driftGaugeColCD (the unsettled drift gauge is lost), full-gauge timer 0; settled gauge and bottles
+// stay. Smart-assist pushes (ChangeVelByAssist) skip it.
+template <class R> DK_HD void wallHitGauge(StateT<R>& s, const ParamsT<R>& p) {
+ if (p.wallClearsDriftNitro == 0) return;
+ s.nitroPending = 0; s.nitroFullTime = 0; s.nitroCollisionCooldown = p.time.driftGaugeColCD;
+}
+
 // Only NitroState fields are changed; all kinematics and boost opportunities remain owned by the caller.
 template <class R> DK_HD void collectNitro(StateT<R>& state, const ParamsT<R>& p, Time dt, bool allowAutoGather = true) {
  using namespace curve;
@@ -66,34 +74,45 @@ template <class R> DK_HD void collectNitro(StateT<R>& state, const ParamsT<R>& p
    state.nitroDirectionTime = 0;
   }
   state.nitroLastDirection = direction;
-  const R angle = m::atan2(m::abs(lateral), m::abs(forward))*180/R(piValue);
-  const R speedKmh = m::hypot(lateral, forward)*R(3.6);
-  const R angleFactor = state.phase == PhaseId::released ? 1+curveAt(p, forceDriftGaugeByAngleCurve, angle) : R(1);
-  R triggerFactor = 1;
-  if (state.phase == PhaseId::trigger) {
-   if (state.triggerType == 2) triggerFactor = 1+scalarAt(p, scalar::profile_newDrift_1_TriggerGaugeFactor);
-   else if (state.triggerType == 3 && !state.hasTriggerCuttingOper)
-    triggerFactor = (1+scalarAt(p, scalar::profile_newDrift_2_TriggerGaugeFactor))
-      *(1+curveAt(p, newDrift_2_TriggerGaugeCurve, speedKmh));
-   else if (state.triggerType == 5)
-    triggerFactor = (1+scalarAt(p, scalar::profile_airTrigger_TriggerGaugeFactor))
-      *(1+curveAt(p, airTrigger_TriggerGaugeCurve, speedKmh));
+  // DriftAddN2O first advances a negative (post-wall) gauge by dt and returns while it stays negative; the crossing
+  // tick gathers normally. The residual guard matches the boost countdowns.
+  bool blocked = false;
+  if (state.nitroCollisionCooldown > 0) {
+   const Time left = state.nitroCollisionCooldown-dt;
+   if (left > dt*Time(1e-9)) { state.nitroCollisionCooldown = left; blocked = true; }
+   else state.nitroCollisionCooldown = 0;
   }
-  const R subtypeFactor = state.triggerType == 2 ? R(.75) : R(1);
-  const R decay = 1-curveAt(p, driftGaugeDecayCurve, angle);
-  const R ageFactor = 1+curveAt(p, driftGaugeDecayCurveByDriftTime, R(state.nitroDriftTime));
-  const R speedFactor = 1+curveAt(p, driftGaugeFactorBySpeedCurve, speedKmh);
-  const R pressFactor = state.previousDrift && state.driftTime > triggerSeconds(state, p)
-    && (state.phase == PhaseId::released || state.driftTime > protectedSeconds(state, p)) ? R(1.25) : R(1);
-  state.nitroPending += R(5.4)*R(dt)*(R(.9)*lateral*lateral+R(.1)*forward*forward)*p.driftGaugeFactor
-    *angleFactor*triggerFactor*subtypeFactor*decay*ageFactor*speedFactor*pressFactor;
-  state.nitroDriftTime += dt;
-  if (p.autoChangeGather && state.nitroGauge+state.nitroPending >= capacity) {
-   // Compare the previous accumulated age before advancing the settlement timer.
-   if (state.nitroFullTime+Time(1e-9) >= Time(.01)) {
-    state.nitroGauge = capacity+1; state.nitroPending = 0; state.nitroFullTime = 0;
-   } else state.nitroFullTime += dt;
-  } else state.nitroFullTime = 0;
+  if (blocked) state.nitroDriftTime += dt;
+  else {
+   const R angle = m::atan2(m::abs(lateral), m::abs(forward))*180/R(piValue);
+   const R speedKmh = m::hypot(lateral, forward)*R(3.6);
+   const R angleFactor = state.phase == PhaseId::released ? 1+curveAt(p, forceDriftGaugeByAngleCurve, angle) : R(1);
+   R triggerFactor = 1;
+   if (state.phase == PhaseId::trigger) {
+    if (state.triggerType == 2) triggerFactor = 1+scalarAt(p, scalar::profile_newDrift_1_TriggerGaugeFactor);
+    else if (state.triggerType == 3 && !state.hasTriggerCuttingOper)
+     triggerFactor = (1+scalarAt(p, scalar::profile_newDrift_2_TriggerGaugeFactor))
+       *(1+curveAt(p, newDrift_2_TriggerGaugeCurve, speedKmh));
+    else if (state.triggerType == 5)
+     triggerFactor = (1+scalarAt(p, scalar::profile_airTrigger_TriggerGaugeFactor))
+       *(1+curveAt(p, airTrigger_TriggerGaugeCurve, speedKmh));
+   }
+   const R subtypeFactor = state.triggerType == 2 ? R(.75) : R(1);
+   const R decay = 1-curveAt(p, driftGaugeDecayCurve, angle);
+   const R ageFactor = 1+curveAt(p, driftGaugeDecayCurveByDriftTime, R(state.nitroDriftTime));
+   const R speedFactor = 1+curveAt(p, driftGaugeFactorBySpeedCurve, speedKmh);
+   const R pressFactor = state.previousDrift && state.driftTime > triggerSeconds(state, p)
+     && (state.phase == PhaseId::released || state.driftTime > protectedSeconds(state, p)) ? R(1.25) : R(1);
+   state.nitroPending += R(5.4)*R(dt)*(R(.9)*lateral*lateral+R(.1)*forward*forward)*p.driftGaugeFactor
+     *angleFactor*triggerFactor*subtypeFactor*decay*ageFactor*speedFactor*pressFactor;
+   state.nitroDriftTime += dt;
+   if (p.autoChangeGather && state.nitroGauge+state.nitroPending >= capacity) {
+    // Compare the previous accumulated age before advancing the settlement timer.
+    if (state.nitroFullTime+Time(1e-9) >= Time(.01)) {
+     state.nitroGauge = capacity+1; state.nitroPending = 0; state.nitroFullTime = 0;
+    } else state.nitroFullTime += dt;
+   } else state.nitroFullTime = 0;
+  }
  } else {
   state.nitroGauge += m::max(R(0.0), state.nitroPending); state.nitroPending = 0; state.nitroFullTime = 0;
   state.nitroDriftTime = 0; state.nitroLastDirection = 0; state.nitroDirectionTime = 0;

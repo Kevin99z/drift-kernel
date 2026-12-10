@@ -153,9 +153,10 @@ template <class R> DK_HD void alignGround(StateT<R>& s, R dt) {
  if(!s.groundContact)return;auto axes=bodyAxes(s);auto up=vectorNormalize(s.groundContact->targetUp),front=vectorNormalize(cross(axes.right,up)),right=vectorNormalize(cross(up,front));auto q=slerp(axes.q,basisQuaternion(right,up,front),m::min(R(1.),10*dt));auto qr=rotate(V3T<R>{{1,0,0}},q),qu=rotate(V3T<R>{{0,1,0}},q),qf=rotate(V3T<R>{{0,0,1}},q);s.pitch=m::asin(clamp(qf[1]));s.roll=m::abs(qf[1])<R(.9999999)?m::atan2(qr[1],qu[1]):R(0);s.hasRoll=true;s.targetPitch=m::asin(clamp(front[1]));
 }
 template <class R> DK_HD V3T<R> wallVelocity(V3T<R> v, V3T<R> normal, const StateT<R>& state, const ParamsT<R>& p, bool driftPressed = false,
-                                             bool nativeContact = false, const V3T<R>* nativeFront = nullptr) {
+                                             bool nativeContact = false, const V3T<R>* nativeFront = nullptr, bool* pushed = nullptr) {
  using namespace curve;
  const R kph=R(3.5999999046325684),radToDeg=R(57.295780181884766);const V3T<R> n{{normal[0],0,normal[2]}};R lengthSq=dot(n,n),d=dot(v,n);if(!nativeContact&&(lengthSq<R(1e-12)||d>=R(-1e-8)))return v;
+ if(pushed)*pushed=true;
  R projection=lengthSq<R(1.401298464324817e-45)?R(0):d/lengthSq;auto tangent=add(v,n,-projection);R forwardDot=nativeFront?(*nativeFront)[0]*n[0]+(*nativeFront)[2]*n[2]:m::cos(state.pitch)*(n[0]*m::sin(state.heading)+n[2]*m::cos(state.heading));R angle=m::acos(clamp(forwardDot))*radToDeg;
  bool drifting=(state.grounded&&state.phase!=PhaseId::grip)||driftPressed;
  const int byAngle=drifting?wall_driftKartWallColNormalPushByAngle:wall_kartWallColNormalPushByAngle,bySpeed=drifting?wall_driftKartWallColNormalPushBySpeed:wall_kartWallColNormalPushBySpeed,parallel=drifting?wall_driftKartWallColParallelVelCoefByAngle:wall_kartWallColParallelVelCoefByAngle;
@@ -171,7 +172,7 @@ template <class R, class WallRay> DK_HD StateT<R> resolveWallContact(StateT<R> s
  if(hitCount==0)return state;auto normal=hits[0].normal;
  if(hitCount>=2){V3T<R> clusters[8];int clusterCount=0;for(int h=0;h<hitCount;h++){const auto& hit=hits[h];if(hit.layer<0)continue;bool matched=false;for(int c=0;c<clusterCount;c++)if(dot(clusters[c],hit.normal)>R(.94)){clusters[c]=scale(add(clusters[c],hit.normal),R(.5));matched=true;}if(!matched)clusters[clusterCount++]=hit.normal;}if(clusterCount!=0){normal={{0,0,0}};for(int c=0;c<clusterCount;c++)normal=add(normal,clusters[c]);normal=scale(normal,R(1.)/R(clusterCount));}}
  auto corrected=add(origin,normal,hits[0].delta);V3T<R> velocity{{state.velocity.x,state.verticalVelocity,state.velocity.z}};
- if(nativeWallNormal(hits[0].layer,normal,smartAssist,p)){if(smartAssist){V3T<R> flat{{normal[0],0,normal[2]}};R squared=dot(flat,flat);velocity=add(velocity,flat,squared<R(1.401298464324817e-45)?R(0):-dot(velocity,flat)/squared);}else velocity=wallVelocity(velocity,normal,state,p,driftPressed,true,&axes.front);}
+ if(nativeWallNormal(hits[0].layer,normal,smartAssist,p)){if(smartAssist){V3T<R> flat{{normal[0],0,normal[2]}};R squared=dot(flat,flat);velocity=add(velocity,flat,squared<R(1.401298464324817e-45)?R(0):-dot(velocity,flat)/squared);}else{velocity=wallVelocity(velocity,normal,state,p,driftPressed,true,&axes.front);wallHitGauge(state,p);}}
  state.position={corrected[0],corrected[2]};state.height=corrected[1]-state.trackHeight-p.collider.rootHeight;state.velocity={velocity[0],velocity[2]};state.verticalVelocity=velocity[1];return state;
 }
 
