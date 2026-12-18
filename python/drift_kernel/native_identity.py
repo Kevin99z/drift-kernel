@@ -10,7 +10,8 @@ edit to a hashed file produces an unknown digest again, so the guard keeps rejec
 
 # Files that took over code from the originally hashed sources; they are hashed after them.
 REFACTORED_SOURCES = tuple(f'include/driftkernel/core/{name}.hpp' for name in ('base', 'types', 'dynamics', 'boost', 'contact', 'step')) + (
-    'bindings/python/convert.hpp',)
+    'bindings/python/convert.hpp', 'bindings/race_io.hpp', 'bindings/python/race_io.hpp',
+    'include/driftkernel/race.hpp', 'src/race.cpp')
 
 # refactored digest -> digest recorded on commit c1fd08b
 EQUIVALENT_DIGESTS = {

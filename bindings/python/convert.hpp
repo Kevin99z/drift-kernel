@@ -82,6 +82,9 @@ Parameters parseParameters(const py::dict& config) {
 #define READ_PARAM(k) if(d.contains(#k))p.k=field(d,#k);else if(std::string(#k)!="kartId"&&std::string(#k)!="physicsKartId"&&std::string(#k)!="autoGatherFactor"&&std::string(#k)!="startBoostDuration")throw py::value_error("Missing parameter: " #k);
  DK_PARAMETER_FIELDS(READ_PARAM)
 #undef READ_PARAM
+ if(d.contains("kartExceed"))p.kartExceed=field(d,"kartExceed");
+ if(d.contains("petExceed"))p.petExceed=field(d,"petExceed");
+ if(d.contains("petStartPower"))p.petStartPower=field(d,"petStartPower");
  if(d.contains("wallClearsDriftNitro"))p.wallClearsDriftNitro=field(d,"wallClearsDriftNitro");
  p.profile=parseProfile(get(config,"profile"));
  p.contact=parseProfile(get(config,"contact"));

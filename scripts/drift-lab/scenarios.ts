@@ -46,3 +46,19 @@ export function seededScenario(seed:number):Scenario{
  }
  return {name:`seeded input ${seed}`,state:{...createInitialState(),nitroStock:2},inputs:actions};
 }
+
+// The first release is partial. The pet command must wait for the kart,
+// then a brake interrupts it. The final drift builds the next charge.
+export function equipmentScenario():Scenario {
+ const parameters:NonNullable<Scenario["parameters"]>={...DEFAULT_PARAMETERS,kartExceed:3,petExceed:2,petStartPower:.15};
+ const state={...createInitialState(),kartExceedGauge:.4,petExceedStock:6,petExceedLock:0,startBoostRemaining:.5};
+ return {name:'kart and pet exceed, brake and recharge',parameters,state,dt:1/50,
+  inputs:[...inputs(75),...inputs(1,{boostCommands:['kartExceed','petExceed']}),
+          ...inputs(40),...inputs(1,{boostCommands:['petExceed']}),...inputs(5),
+          ...inputs(1,{brake:true,boostCommands:['brake']}),...inputs(100),
+          ...inputs(20,{steer:1,drift:true}),...inputs(35,{steer:1}),...inputs(100)]};
+}
+
+export function at50(scenarios:Scenario[]):Scenario[]{
+ return scenarios.map(s=>({...s,dt:1/50,name:s.name+' @50 Hz'}));
+}

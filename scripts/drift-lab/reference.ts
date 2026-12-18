@@ -6,7 +6,7 @@ import {DEFAULT_PARAMETERS,createInitialState,step} from '@drift-lab/physics/mod
 import {kartCurves,registerKartPhysics,createKartParameters,KARTS} from '@drift-lab/physics/kart-profile';
 import {NATIVE_CONTACT_CFG} from '@drift-lab/physics/native-contact-source';
 import {colliderFor} from '@drift-lab/physics/ground-contact';
-import {WALL_CURVES} from '@drift-lab/physics/wall-source';
+import {WALL_CURVES,WALL_ROTATION} from '@drift-lab/physics/wall-source';
 import {TrackWorld} from '@drift-lab/track/world';
 import type {InputFrame,Parameters,VehicleState,Telemetry} from '@drift-lab/physics/types';
 
@@ -30,7 +30,7 @@ export function configFor(s:Scenario){
  }
  return {parameters,profile:{curves:kartCurves(parameters),scalars},
   contact:{scalars:Object.fromEntries(Object.entries(NATIVE_CONTACT_CFG).filter(([,v])=>typeof v==='number'||typeof v==='boolean').map(([k,v])=>[k,Number(v)])),curves:{fallToJumpCurve:NATIVE_CONTACT_CFG.fallToJumpCurve,fallToJumpLevelVelCurve:NATIVE_CONTACT_CFG.fallToJumpLevelVelCurve}},
-  wall:{curves:WALL_CURVES,scalars:{}},collider:colliderFor(parameters),state:s.state??createInitialState(),inputs:s.inputs,dt:s.dt??1/60,
+  wall:{curves:WALL_CURVES,scalars:WALL_ROTATION},collider:colliderFor(parameters),state:s.state??createInitialState(),inputs:s.inputs,dt:s.dt??1/60,
   ...(s.triangles?{triangles:s.triangles,layers:s.layers??[],assistRanges:s.assistRanges??[],smartAssist:s.smartAssist??false}:{} )};
 }
 export function orbitParameters(){
@@ -43,7 +43,9 @@ export function reference(s:Scenario):NativeRun{
  world?.setSmartAssist(s.smartAssist??false);
  let state=structuredClone(s.state??createInitialState());const states:VehicleState[]=[],telemetry:Telemetry[]=[];
  for(const input of s.inputs){
-  const result=step(state,input,p,dt,world?{prepare:(v,d)=>world.prepare(v,p,d),sample:v=>world.sample(v,p),contact:(old,next,ay,d)=>Object.assign(next,world.constrain(old,next,ay,d,undefined,p,input.drift,true))}:undefined);
+  // Return the constrained state as the browser does. Assigning it over
+  // next would retain expired optional fields such as wallRotation.
+  const result=step(state,input,p,dt,world?{prepare:(v,d)=>world.prepare(v,p,d),sample:v=>world.sample(v,p),contact:(old,next,ay,d)=>world.constrain(old,next,ay,d,undefined,p,input.drift,true)}:undefined);
   state=result.state;states.push(structuredClone(state));telemetry.push(result.telemetry);
  }
  return {states,telemetry};

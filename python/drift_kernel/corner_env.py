@@ -27,6 +27,8 @@ class _TelemetrySimulation:
 
 
 class _TickEnv(DriftEnv):
+    # Match the frozen skill's CPU/CUDA corner batches, including the exit rollout.
+    _legacy_corner_physics = True
     suppress_observation=False
     def _observation(self):
         # The outer actor sees one observation per three native ticks.

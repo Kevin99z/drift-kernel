@@ -5,7 +5,7 @@ import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
-import {flatScenarios,nativeScenarios,canalScenario,doubleBoostScenario,seededScenario} from './scenarios';
+import {flatScenarios,nativeScenarios,canalScenario,doubleBoostScenario,seededScenario,at50,equipmentScenario} from './scenarios';
 import {kernelRoot,loadNative,configFor,reference,inputs,differences,orbitParameters} from './reference';
 import {createInitialState} from '@drift-lab/physics/model';
 import {triggerStartBoost} from '@drift-lab/physics/start-boost';
@@ -13,7 +13,7 @@ import {triggerStartBoost} from '@drift-lab/physics/start-boost';
 describe('DriftKernel differential validation against Drift Lab',()=>{
  let native:ReturnType<typeof loadNative>;
  before(()=>{native=loadNative();},{timeout:120000});
- const scenarios=flatScenarios;
+ const scenarios=[...flatScenarios,...at50([...flatScenarios,...nativeScenarios,canalScenario(),doubleBoostScenario(false),doubleBoostScenario(true),...[1,42,617,98765].map(seededScenario)]),equipmentScenario()];
  for(const scenario of scenarios)it(scenario.name,()=>{
   const expected=reference(scenario),actual=native.simulate(configFor(scenario));
   assert.equal(actual.states.length,expected.states.length);
@@ -35,6 +35,16 @@ describe('DriftKernel differential validation against Drift Lab',()=>{
    assert.deepEqual(diffs.slice(0,4),[],`first mismatch at step ${i}`);
   }
   if(scenario.name.includes('crest')){assert.ok(expected.states.some(v=>!v.grounded));assert.ok(expected.states.some(v=>v.landings>0));}
+ });
+ it('restores the kart and pet timers during an active release',()=>{
+  const scenario=equipmentScenario(),first=native.simulate(configFor(scenario));
+  assert.ok(first.states[75].kartExceedRemaining!>0);
+  assert.ok(first.states[116].petExceedRemaining!>0);
+  for(const i of [75,116]){
+   const rest=native.simulate(configFor({...scenario,state:first.states[i],inputs:scenario.inputs.slice(i+1)}));
+   assert.deepEqual(rest.states,first.states.slice(i+1));
+   assert.deepEqual(rest.telemetry,first.telemetry.slice(i+1));
+  }
  });
  it('restores contact history and is isolated between runs',()=>{
   const scenario=nativeScenarios[1],first=native.simulate(configFor(scenario));

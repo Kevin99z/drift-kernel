@@ -49,6 +49,7 @@ def configuration_hash(config: dict) -> str:
 
 class DriftEnv(gym.Env):
     metadata = {'render_modes': []}
+    _legacy_corner_physics = False
 
     def __init__(self, config: dict, course: Course | None = None, stage: str = 'full',
                  physics_hz: int = 60, decision_hz: int = 20, max_seconds: float | None = None, reward_preset: str = 'gather',
@@ -87,7 +88,8 @@ class DriftEnv(gym.Env):
         self.stage = self._next_stage = stage
         self.max_seconds = max_seconds
         self.action_space = gym.spaces.MultiDiscrete([3, 2, 2, 2, 2])
-        self.sim = Simulation(self.config, self.course.triangles, self.course.layers)
+        self.sim = Simulation(self.config, self.course.triangles, self.course.layers,
+                              legacy=self._legacy_corner_physics)
         self._initial = copy.deepcopy(self.sim.snapshot())
         self.state = copy.deepcopy(self._initial)
         self._closed = False

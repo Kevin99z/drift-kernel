@@ -17,7 +17,7 @@ REFERENCE_SPEED = 35.  # right-angle start speed; the reference carries no nitro
 
 class ExitValue:
     def __init__(self, config, initial):
-        self.sim = Simulation({**config, 'dt': 1/60})
+        self.sim = Simulation({**config, 'dt': 1/60}, legacy=True)
         reference = copy.deepcopy(initial)
         reference.pop('groundContact', None)
         reference.update(position={'x': 0., 'z': 0.}, heading=0., velocity={'x': 0., 'z': REFERENCE_SPEED},

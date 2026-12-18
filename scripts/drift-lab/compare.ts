@@ -4,11 +4,12 @@ import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {resolve,dirname} from 'node:path';
 import {performance} from 'node:perf_hooks';
 import {loadNative,configFor,reference,differences,labRoot,kernelRoot,orbitParameters,type Scenario} from './reference';
-import {flatScenarios,nativeScenarios,canalScenario,doubleBoostScenario,seededScenario} from './scenarios';
+import {flatScenarios,nativeScenarios,canalScenario,doubleBoostScenario,seededScenario,at50,equipmentScenario} from './scenarios';
 import {createInitialState} from '@drift-lab/physics/model';
 import {triggerStartBoost} from '@drift-lab/physics/start-boost';
 const native=loadNative(),parameters=orbitParameters(),state=createInitialState();triggerStartBoost(state,parameters);
-const scenarios:Scenario[]=[...flatScenarios,...nativeScenarios,canalScenario(),doubleBoostScenario(false),doubleBoostScenario(true),...[1,42,617,98765].map(seededScenario),{...flatScenarios[2],name:'Orbit start boost and drift',parameters,state}];
+const baseline:Scenario[]=[...flatScenarios,...nativeScenarios,canalScenario(),doubleBoostScenario(false),doubleBoostScenario(true),...[1,42,617,98765].map(seededScenario),{...flatScenarios[2],name:'Orbit start boost and drift',parameters,state}];
+const scenarios=[...baseline,...at50(baseline),equipmentScenario()];
 const results=scenarios.map(s=>{
  const start=performance.now(),expected=reference(s),tsMs=performance.now()-start;
  const nstart=performance.now(),actual=native.simulate(configFor(s)),nativeTraceMs=performance.now()-nstart;
@@ -22,7 +23,7 @@ const results=scenarios.map(s=>{
  return {name:s.name,steps:s.inputs.length,dt:s.dt??1/60,passed:mismatch===null,maxPositionErrorMetres:maxPositionError,maxVelocityErrorMetresPerSecond:maxVelocityError,firstMismatch:mismatch,tsTraceMs:tsMs,nativeTraceMs,
   events:{landings:actual.states.at(-1)?.landings,smallBoostUsed:actual.states.at(-1)?.smallBoostUsed,nitroUsed:actual.states.at(-1)?.nitroUsed}};
 });
-const sourceHash=createHash('sha256');for(const f of ['include/driftkernel/kernel.hpp','src/kernel.cpp','src/dynamics.cpp','src/boost.cpp','src/contact.cpp','bindings/node/addon.cpp'])sourceHash.update(readFileSync(resolve(kernelRoot,f)));
+const sourceHash=createHash('sha256');for(const f of ['include/driftkernel/kernel.hpp','src/kernel.cpp','src/dynamics.cpp','src/boost.cpp','src/contact.cpp','bindings/node/addon.cpp','bindings/race_io.hpp','src/race.cpp','include/driftkernel/race.hpp','include/driftkernel/core/contact.hpp','include/driftkernel/core/dynamics.hpp','include/driftkernel/core/boost.hpp'])sourceHash.update(readFileSync(resolve(kernelRoot,f)));
 const revision=(cwd:string)=>execFileSync('git',['rev-parse','HEAD'],{cwd,encoding:'utf8'}).trim();
 const report={schema:1,nativeRevision:revision(kernelRoot),referenceRevision:revision(labRoot),nativeSourceSha256:sourceHash.digest('hex'),description:'TS reference versus C++ static 3D kernel. Native timing includes configuration parsing, world construction and full Node trace serialization; not a training throughput benchmark. Numeric tolerance: 1e-7 absolute + 1e-8 relative; yaw/slip angles compared modulo 2π. No original game process was measured.',createdAt:new Date().toISOString(),node:process.version,platform:process.platform,arch:process.arch,results};
 const output=resolve(process.argv[2]??resolve(kernelRoot,'docs/evidence/drift-lab-parity.json'));mkdirSync(dirname(output),{recursive:true});writeFileSync(output,JSON.stringify(report,null,2)+'\n');

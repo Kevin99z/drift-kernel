@@ -53,7 +53,12 @@ template <class R> DK_HD void wallHitGauge(StateT<R>& s, const ParamsT<R>& p) {
 }
 
 // Only NitroState fields are changed; all kinematics and boost opportunities remain owned by the caller.
-template <class R> DK_HD void collectNitro(StateT<R>& state, const ParamsT<R>& p, Time dt, bool allowAutoGather = true) {
+template <class R> struct NitroMotion {
+ R lateral, forward, angleDegrees, speedKmh, worldSpeedForAutoGather;
+};
+
+template <class R> DK_HD void collectNitro(StateT<R>& state, const ParamsT<R>& p, Time dt, bool allowAutoGather = true,
+                                           const NitroMotion<R>* motion = nullptr) {
  using namespace curve;
  const R capacity = p.driftMaxGauge-p.driftGaugeMinus;
  if (!state.grounded) {
@@ -62,8 +67,8 @@ template <class R> DK_HD void collectNitro(StateT<R>& state, const ParamsT<R>& p
  }
  if (state.phase != PhaseId::grip) {
   const R sine = m::sin(state.heading), cosine = m::cos(state.heading);
-  const R lateral = state.velocity.x*cosine-state.velocity.z*sine;
-  const R forward = state.velocity.x*sine+state.velocity.z*cosine;
+  const R lateral = motion ? motion->lateral : state.velocity.x*cosine-state.velocity.z*sine;
+  const R forward = motion ? motion->forward : state.velocity.x*sine+state.velocity.z*cosine;
   const R direction = m::abs(lateral) <= m::ldexp(R(1.0), -149) ? R(0) : lateral > 0 ? R(-1) : R(1);
   state.nitroDirectionTime += dt;
   if (direction != state.nitroLastDirection) {
@@ -84,8 +89,8 @@ template <class R> DK_HD void collectNitro(StateT<R>& state, const ParamsT<R>& p
   }
   if (blocked) state.nitroDriftTime += dt;
   else {
-   const R angle = m::atan2(m::abs(lateral), m::abs(forward))*180/R(piValue);
-   const R speedKmh = m::hypot(lateral, forward)*R(3.6);
+   const R angle = motion ? motion->angleDegrees : m::atan2(m::abs(lateral), m::abs(forward))*180/R(piValue);
+   const R speedKmh = motion ? motion->speedKmh : m::hypot(lateral, forward)*R(3.6);
    const R angleFactor = state.phase == PhaseId::released ? 1+curveAt(p, forceDriftGaugeByAngleCurve, angle) : R(1);
    R triggerFactor = 1;
    if (state.phase == PhaseId::trigger) {
@@ -117,7 +122,7 @@ template <class R> DK_HD void collectNitro(StateT<R>& state, const ParamsT<R>& p
   state.nitroGauge += m::max(R(0.0), state.nitroPending); state.nitroPending = 0; state.nitroFullTime = 0;
   state.nitroDriftTime = 0; state.nitroLastDirection = 0; state.nitroDirectionTime = 0;
  }
- const R speed = m::hypot(state.velocity.x, state.velocity.z, state.verticalVelocity);
+ const R speed = motion ? motion->worldSpeedForAutoGather : m::hypot(state.velocity.x, state.velocity.z, state.verticalVelocity);
  if (allowAutoGather && state.phase == PhaseId::grip && state.boostRemaining <= 0 && state.smallBoostRemaining <= 0
    && state.startBoostRemaining <= 0 && speed > scalarAt(p, scalar::profile_normalGaugeMinSpeed)) {
   state.nitroGauge += speed*R(dt)*scalarAt(p, scalar::profile_normalGaugeFactor)*p.autoGatherFactor;
@@ -134,12 +139,18 @@ template <class R> DK_HD void finishNitroSmallBoost(StateT<R>& s, const ParamsT<
 }
 
 template <class R> DK_HD void updateSmallBoost(const StateT<R>& old, StateT<R>& next, const Input& input, const ParamsT<R>& p,
-                                               const TelemetryT<R>& k, Time dt) {
+                                               const TelemetryT<R>& k, Time dt, Opt<int> driftReleaseSteer = {},
+                                               Opt<int> lastSetterSteer = {}, bool commandsSampled = false) {
  const bool normal = next.grounded && next.phase == PhaseId::grip;
  next.smallBoostReleaseAge += dt;
- if ((old.previousDrift && !input.drift)
+ if (driftReleaseSteer) {
+  next.smallBoostReleaseSteer = *driftReleaseSteer ? R(*driftReleaseSteer) : old.smallBoostReleaseSteer;
+  next.smallBoostReleaseAge = 0;
+ }
+ if ((!driftReleaseSteer && old.previousDrift && !input.drift)
      || (old.grounded && old.phase != PhaseId::grip && normal && next.lastDriftWasBroken)) {
-  next.smallBoostReleaseSteer = input.steer ? R(input.steer) : old.previousSteer ? old.previousSteer : old.smallBoostReleaseSteer;
+  const R previous = lastSetterSteer ? R(*lastSetterSteer) : old.previousSteer;
+  next.smallBoostReleaseSteer = input.steer ? R(input.steer) : previous ? previous : driftReleaseSteer ? next.smallBoostReleaseSteer : old.smallBoostReleaseSteer;
   next.smallBoostReleaseAge = 0;
  }
  if (next.boostRemaining > 0 && next.smallBoostReadyRemaining > 0) next.smallBoostNitroQueued = true;
@@ -171,7 +182,7 @@ template <class R> DK_HD void updateSmallBoost(const StateT<R>& old, StateT<R>& 
    generateSmallBoost(next, p, true); next.smallBoostDoubleCached = false;
   }
  }
- const bool manual = input.smallBoost && !old.previousSmallBoost;
+ const bool manual = !commandsSampled && input.smallBoost && !old.previousSmallBoost;
  if (next.boostRemaining > 0 && next.smallBoostReadyRemaining > 0) next.smallBoostNitroQueued = true;
  const bool automatic = p.autoSmallBoost && normal && !next.smallBoostIsDouble
    && next.boostRemaining <= 0 && !next.smallBoostNitroQueued;

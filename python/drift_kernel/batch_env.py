@@ -59,7 +59,7 @@ def environment_options(config, skill, track, reward_preset, milestones, objecti
         raise ValueError('Skill configuration mismatch')
     config = copy.deepcopy(config); config['dt'] = 1 / 60
     course = track.course if track is not None else Course.canal_rectangle()
-    initial = Simulation(config, course.triangles, course.layers).snapshot()
+    initial = Simulation(config, course.triangles, course.layers, legacy=True).snapshot()
     bounds = skill.availability
     options = {'preset': REWARD_PRESETS.index(reward_preset), 'objective': OBJECTIVES.index(objective), 'milestones': bool(milestones),
                'shaping_weight': validate_shaping_weight(shaping_weight),

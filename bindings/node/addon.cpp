@@ -1,6 +1,7 @@
 #include <node_api.h>
 #include "driftkernel/kernel.hpp"
 #include <limits>
+#include "../race_io.hpp"
 using namespace driftkernel;
 namespace {
 void check(napi_status s){if(s!=napi_ok)throw std::invalid_argument("Invalid Node-API value");}
@@ -41,6 +42,9 @@ Parameters parameters(napi_env e,napi_value config){
 #define READ_PARAM(k) if(has(e,v,#k))p.k=field(e,v,#k);else if(std::string(#k)!="kartId"&&std::string(#k)!="physicsKartId"&&std::string(#k)!="autoGatherFactor"&&std::string(#k)!="startBoostDuration")throw std::invalid_argument("Missing parameter: " #k);
  DK_PARAMETER_FIELDS(READ_PARAM)
 #undef READ_PARAM
+ if(has(e,v,"kartExceed")&&type(e,get(e,v,"kartExceed"))!=napi_undefined)p.kartExceed=field(e,v,"kartExceed");
+ if(has(e,v,"petExceed")&&type(e,get(e,v,"petExceed"))!=napi_undefined)p.petExceed=field(e,v,"petExceed");
+ if(has(e,v,"petStartPower")&&type(e,get(e,v,"petStartPower"))!=napi_undefined)p.petStartPower=field(e,v,"petStartPower");
  if(has(e,v,"wallClearsDriftNitro")&&type(e,get(e,v,"wallClearsDriftNitro"))!=napi_undefined)p.wallClearsDriftNitro=field(e,v,"wallClearsDriftNitro");
  p.profile=profile(e,get(e,config,"profile"));p.contact=profile(e,get(e,config,"contact"));p.wall=profile(e,get(e,config,"wall"));
  auto c=get(e,config,"collider");object(e,c);p.collider.size=vec(e,get(e,c,"size"));p.collider.rootHeight=field(e,c,"rootHeight");
@@ -50,7 +54,7 @@ Parameters parameters(napi_env e,napi_value config){
 }
 State state(napi_env e,napi_value v){
  object(e,v);State s;
- for(const auto* unsupported:{"gravityWarp","forcePath","pathJump","sceneAnimationStarts","trackTriggers"})if(has(e,v,unsupported)&&type(e,get(e,v,unsupported))!=napi_undefined)throw std::invalid_argument(std::string("Unsupported state: ")+unsupported);
+ for(const auto* unsupported:{"gravityWarp","forcePath","pathJump","sceneAnimationStarts","trackTriggers","trackTakeovers"})if(has(e,v,unsupported)&&type(e,get(e,v,unsupported))!=napi_undefined)throw std::invalid_argument(std::string("Unsupported state: ")+unsupported);
 #define READ_NUM(k) if(has(e,v,#k)&&type(e,get(e,v,#k))!=napi_undefined)s.k=field(e,v,#k);
  DK_STATE_NUMBERS(READ_NUM)
 #undef READ_NUM
@@ -121,14 +125,49 @@ std::optional<World> world(napi_env e,napi_value config){
   for(std::size_t j=static_cast<std::size_t>(offset)/9;j<static_cast<std::size_t>(offset+n)/9;j++)triangles[j].assist=true;
  }}return World(std::move(triangles),has(e,config,"smartAssist")?boolean(e,get(e,config,"smartAssist")):false);
 }
+struct JsObject {
+ napi_env e;
+ napi_value v;
+ bool has(const char* k) const {return ::has(e,v,k) && type(e,get(e,v,k))!=napi_undefined;}
+ double number(const char* k) const {return field(e,v,k);}
+ bool boolean(const char* k) const {return ::boolean(e,get(e,v,k));}
+ JsObject child(const char* k) const {auto c=get(e,v,k);object(e,c);return {e,c};}
+ void set(const char* k,double x){::set(e,v,k,num(e,x));}
+ void set(const char* k,bool x){::set(e,v,k,bit(e,x));}
+ JsObject create(const char* k){auto c=obj(e);::set(e,v,k,c);return {e,c};}
+ template<class F> void commands(F accept) const {
+  auto values=get(e,v,"boostCommands");
+  const auto count=length(e,values);
+  for(std::uint32_t i=0;i<count;++i)accept(string(e,at(e,values,i)));
+ }
+};
 napi_value simulate(napi_env e,napi_callback_info info){
  try{std::size_t argc=1;napi_value config;check(napi_get_cb_info(e,info,&argc,&config,nullptr,nullptr));if(argc!=1)throw std::invalid_argument("Expected run configuration");object(e,config);
-  auto p=parameters(e,config);double dt=field(e,config,"dt");validate(p,dt);auto s=state(e,get(e,config,"state"));auto w=world(e,config);
+  auto p=parameters(e,config);double dt=field(e,config,"dt");validate(p,dt);auto initial=get(e,config,"state");
+  auto s=race::readHistory(JsObject{e,initial},state(e,initial));
+  const auto params=resolveParameters<double>(p);
+  const race::ProfileValues profile(p);
+  auto w=world(e,config);
   auto actions=get(e,config,"inputs");const auto count=length(e,actions);if(count>65536)throw std::invalid_argument("Trace is limited to 65536 steps");
   // Validate all actions before executing any steps.
-  std::vector<Input> parsed;parsed.reserve(count);for(std::uint32_t i=0;i<count;i++)parsed.push_back(input(e,at(e,actions,i)));
+  std::vector<race::Frame> parsed;
+  parsed.reserve(count);
+  for(std::uint32_t i=0;i<count;i++){
+   auto a=at(e,actions,i);
+   parsed.push_back(race::readFrame(JsObject{e,a},input(e,a)));
+  }
   auto states=arr(e,count),telemetries=arr(e,count);
-  for(std::uint32_t i=0;i<count;i++){HandleScope scope(e);auto r=driftkernel::step(s,parsed[i],p,dt,w?&*w:nullptr);s=std::move(r.state);put(e,states,i,state(e,s));put(e,telemetries,i,telemetry(e,r.telemetry));}
+  for(std::uint32_t i=0;i<count;i++){
+   HandleScope scope(e);
+   auto r=race::step(s,parsed[i],*params,profile,w?&*w:nullptr,dt);
+   s=std::move(r.state);
+   auto car=state(e,s.physics);
+   race::writeHistory(JsObject{e,car},s);
+   auto data=telemetry(e,r.telemetry);
+   set(e,data,"frontAngle",num(e,r.frontAngle));
+   put(e,states,i,car);
+   put(e,telemetries,i,data);
+  }
   auto result=obj(e);set(e,result,"states",states);set(e,result,"telemetry",telemetries);return result;
  }catch(const std::exception& x){napi_throw_error(e,nullptr,x.what());return nullptr;}
 }
