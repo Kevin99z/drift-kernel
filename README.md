@@ -72,8 +72,8 @@ from drift_kernel import RaceBatch
 
 config = json.loads(Path(".local/space.json").read_text())
 batch = RaceBatch(config, slots=1)
-print(batch.describe()["observation_size"])
-batch.reset([0], ["standard"])
+initial = batch.reset([0], ["standard"])
+print(initial["obs"].shape[-1])
 start = batch.snapshot([0])
 # Slot 0, straight ahead without boost (action 5), two physics ticks.
 result = batch.step([0], [5], [2])
@@ -81,6 +81,8 @@ print(result["rows"][0]["elapsed_s"], result["obs"].shape)
 batch.restore([0], start)
 assert batch.step([0], [5], [2])["rows"] == result["rows"]
 ```
+
+Use the last dimension of `obs` for the policy input width. Older Space metadata reports the 186 base features even when the returned tensor includes the preview and has 530 entries.
 
 Each slot has an independent state. Use the returned action mask for policy decisions. Alternate holds of two and three ticks for an average of 20 decisions per second, or use one tick for 50 Hz. The [course implementation](src/race_batch.cpp) supports the two-lap Pirate Bay and single-run Space course formats. Recorded revisions retain their original wall rules and numerical rounding. The 20-action race controller does not add buttons for Exceed. Use ordered `boostCommands` with `Simulation` to test equipped cars.
 
