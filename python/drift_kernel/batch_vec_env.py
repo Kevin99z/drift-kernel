@@ -1,9 +1,9 @@
 """Stable-Baselines3 VecEnv over the batched C++ corner environment.
 
-Drop-in replacement for DummyVecEnv([Monitor(FrozenCornerEnv(...)), ...]) in corner training: same spaces,
+Batched right-angle driving with automatic reset,
 float32 rewards, `dones = terminated or truncated`, `TimeLimit.truncated`, `terminal_observation`, Monitor's
 `episode` record, automatic reset without a seed (each environment's Gymnasium generator continues) and
-`seed()` applying to the next reset. The frozen countersteer actor runs batched between the 60Hz ticks.
+`seed()` applying to the next reset.
 """
 from __future__ import annotations
 
@@ -17,15 +17,14 @@ from .batch_env import BatchCornerEnv
 
 
 class BatchCornerVecEnv(VecEnv):
-    """`full_infos=False` builds the full FrozenCornerEnv info only for finished episodes (the only ones training
+    """`full_infos=False` builds the full corner info only for finished episodes (the only ones training
     callbacks read); running environments get `{'TimeLimit.truncated': False}`. `full_infos=True` mirrors
     DummyVecEnv exactly and is used by the parity check."""
 
-    def __init__(self, config, skill, num_envs, *, track=None, reward_preset='gather', milestones=False, objective='countersteer_exit',
-                 shaping_weight=1., require_exit=True, precision='float64', skill_inference='torch', full_infos=False, monitor=True):
-        self.env = BatchCornerEnv(config, skill, num_envs, track=track, reward_preset=reward_preset, milestones=milestones,
-                                  objective=objective, shaping_weight=shaping_weight, require_exit=require_exit, precision=precision,
-                                  skill_inference=skill_inference)
+    def __init__(self, config, num_envs, *, track=None, reward_preset='gather', milestones=False, objective='segment',
+                 shaping_weight=1., precision='float64', full_infos=False, monitor=True):
+        self.env = BatchCornerEnv(config, num_envs, track=track, reward_preset=reward_preset, milestones=milestones,
+                                  objective=objective, shaping_weight=shaping_weight, precision=precision)
         self.full_infos, self.monitor = bool(full_infos), bool(monitor)
         self.render_mode = None
         super().__init__(num_envs, self.env.observation_space, self.env.action_space)
@@ -91,11 +90,7 @@ class BatchCornerVecEnv(VecEnv):
         setattr(self.env, attr_name, value)
 
     def env_method(self, method_name, *method_args, indices=None, **method_kwargs):
-        if method_name != 'set_required_exit':
-            raise AttributeError(f'BatchCornerVecEnv does not forward {method_name}')
-        for i in self._indices(indices):
-            self.env.set_required_exit(*method_args, index=i, **method_kwargs)
-        return [None for _ in self._indices(indices)]
+        raise AttributeError(f'BatchCornerVecEnv does not forward {method_name}')
 
     def env_is_wrapped(self, wrapper_class, indices=None):
         return [self.monitor and issubclass(Monitor, wrapper_class) for _ in self._indices(indices)]

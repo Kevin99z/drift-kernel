@@ -19,7 +19,6 @@ from . import countersteer_v2 as v2
 from .config import load_config
 from .countersteer import require_orbit, slip_angle
 from .env import configuration_hash
-from .frozen_countersteer import FrozenCountersteer, native_fingerprint_v2, write_actor
 from .native import Simulation
 
 TEMPERATURE_KMH = 1.
@@ -72,17 +71,10 @@ def fit(x, scores, validation, epochs, seed):
     return net, best[2], history
 
 
-def arrays_of(net):
-    layers = [m for m in net if isinstance(m, torch.nn.Linear)]
-    return {**{f'w{i}': l.weight.detach().numpy() for i, l in enumerate(layers)},
-            **{f'b{i}': l.bias.detach().numpy() for i, l in enumerate(layers)}}
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--config', type=Path, required=True); p.add_argument('--pool', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True, help='New run directory (reports, datasets)')
-    p.add_argument('--skill-output', type=Path, help='New frozen skill directory; never overwritten')
     p.add_argument('--seed', type=int, default=42); p.add_argument('--train-real', type=int, default=2048)
     p.add_argument('--train-controlled', type=int, default=2048); p.add_argument('--validation-controlled', type=int, default=256)
     p.add_argument('--validation-seed', type=int, default=32000); p.add_argument('--epochs', type=int, default=300)
@@ -90,7 +82,6 @@ def main():
     args = p.parse_args()
     torch.set_num_threads(args.threads); config = load_config(args.config); require_orbit(config)
     if args.output.exists() and any(args.output.iterdir()): p.error('Output directory must be new or empty')
-    if args.skill_output and args.skill_output.exists(): p.error('Skill output already exists; frozen skills are never overwritten')
     args.output.mkdir(parents=True, exist_ok=True)
     pool_bytes = args.pool.read_bytes(); pool = json.loads(pool_bytes)['entries']
     train_pool = [e for e in pool if e['split'] == 'train']; held_out = [e for e in pool if e['split'] == 'validation']
@@ -125,7 +116,7 @@ def main():
                     'relative_yaw_degrees': [min(v2.CONTROLLED['relative_yaw_degrees'][0], min(real_yaw) - 20),
                                              max(v2.CONTROLLED['relative_yaw_degrees'][1], max(real_yaw) + 20)]}
     summary = {'task': 'orbit_countersteer_straighten_v2', 'seed': args.seed, 'config_hash': configuration_hash(native),
-               'native_fingerprint': native_fingerprint_v2(), 'pool_sha256': hashlib.sha256(pool_bytes).hexdigest(),
+               'pool_sha256': hashlib.sha256(pool_bytes).hexdigest(),
                'pool_entries': {'train': len(train_pool), 'held_out_real_lap3': len(held_out)},
                'starts': {'train_real_perturbed': args.train_real, 'train_controlled': args.train_controlled,
                           'validation_controlled': args.validation_controlled, 'validation_seed': args.validation_seed},
@@ -136,17 +127,6 @@ def main():
                'availability': availability, 'report': report}
     (args.output / 'report.json').write_text(json.dumps(summary, indent=2) + '\n')
     print(json.dumps({k: summary[k] for k in ('selected_epoch', 'labelling_seconds', 'availability', 'report')}, indent=2))
-    if args.skill_output:
-        manifest = {'schema': 2, 'skill': 'orbit-countersteer-v2', 'native_fingerprint': native_fingerprint_v2(),
-                    'config_hash': configuration_hash(native), 'observations': list(v2.OBSERVATION_NAMES),
-                    'durations_ticks': list(v2.DURATIONS_TICKS), 'post_release_ticks': v2.NEUTRAL_TICKS, 'score_ticks': v2.SCORE_TICKS, 'physics_hz': 60,
-                    'activation': 'tanh', 'dtype': 'float32', 'availability': availability, 'objective': summary['objective'],
-                    'provenance': {k: summary[k] for k in ('task', 'seed', 'pool_sha256', 'pool_entries', 'starts', 'selected_epoch')}}
-        manifest = write_actor(arrays_of(net), args.skill_output, manifest)
-        frozen = FrozenCountersteer.load(args.skill_output, config)
-        with torch.no_grad(): expected = choose(real[0])
-        if [frozen.action(o) for o in real[0]] != expected.tolist(): raise RuntimeError('Frozen actor disagrees with the fitted network')
-        print(json.dumps({'skill_output': str(args.skill_output), 'actor_sha256': manifest['actor_sha256'], 'frozen': True}))
 
 
 if __name__ == '__main__':

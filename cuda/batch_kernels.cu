@@ -67,7 +67,7 @@ __global__ void __launch_bounds__(kBlock) resetExplicitKernel(Slots slots, Share
   if (pool.count > 0) resetOne(e, g, pool, b.resetIndex[i], d[0] != 0.f, d[1], d[2], 0.f, err);
   else resetOne(e, g, pool, b.resetIndex[i], true, d[0], d[1], d[2], err);
   if (err) { b.errors[i] = err; return; }
-  env::requestSkill(e, g, b.skillObs + env::kSkillObs * i); b.need[i] = e.needSkill; b.done[i] = 0; b.errors[i] = 0;
+  b.done[i] = 0; b.errors[i] = 0;
  });
 }
 __global__ void __launch_bounds__(kBlock) resetRandomKernel(Slots slots, SharedF g, Pool pool, DeviceBuffers b, std::uint64_t seed, std::uint64_t counter) {
@@ -83,22 +83,22 @@ __global__ void __launch_bounds__(kBlock) resetRandomKernel(Slots slots, SharedF
    resetOne(e, g, pool, corner, true, 15.f * u1, u2 - .5f, .04f * u3 - .02f, err);
   }
   if (err) { b.errors[i] = err; return; }
-  env::requestSkill(e, g, b.skillObs + env::kSkillObs * i); b.need[i] = e.needSkill; b.done[i] = 0; b.errors[i] = 0;
+  b.done[i] = 0; b.errors[i] = 0;
  });
 }
 __global__ void __launch_bounds__(kBlock) resetFinishKernel(Slots slots, SharedF g, DeviceBuffers b) {
  const int i = blockIdx.x * blockDim.x + threadIdx.x; if (i >= slots.n || !b.mask[i]) return;
- slots.with(i, [&](Slot& e) { env::resetFinish(e, g, b.ticks[i], b.obs + env::kObservations * i); b.need[i] = 0; b.errors[i] = e.err; });
+ slots.with(i, [&](Slot& e) { env::resetFinish(e, g, b.obs + env::kObservations * i); b.errors[i] = e.err; });
 }
 __global__ void __launch_bounds__(kBlock) stepBeginKernel(Slots slots, SharedF g, DeviceBuffers b) {
  const int i = blockIdx.x * blockDim.x + threadIdx.x; if (i >= slots.n) return;
- slots.with(i, [&](Slot& e) { env::decisionBegin(e, g, b.actions + 5 * i, b.skillObs + env::kSkillObs * i); b.need[i] = e.needSkill; b.errors[i] = e.err; });
+ slots.with(i, [&](Slot& e) { env::decisionBegin(e, g, b.actions + 5 * i); b.errors[i] = e.err; });
 }
 __global__ void __launch_bounds__(kBlock) stepContinueKernel(Slots slots, SharedF g, DeviceBuffers b) {
  const int i = blockIdx.x * blockDim.x + threadIdx.x; if (i >= slots.n) return;
  slots.with(i, [&](Slot& e) {
-  env::decisionContinue(e, g, b.ticks[i], b.skillObs + env::kSkillObs * i, b.obs + env::kObservations * i, true);
-  b.need[i] = e.needSkill; b.reward[i] = e.reward; b.terminated[i] = e.terminated; b.truncated[i] = e.truncated;
+  env::decisionContinue(e, g, b.obs + env::kObservations * i, true);
+  b.reward[i] = e.reward; b.terminated[i] = e.terminated; b.truncated[i] = e.truncated;
   b.done[i] = e.done; b.errors[i] = e.err;
  });
 }
@@ -114,11 +114,10 @@ __global__ void __launch_bounds__(kBlock) infoKernel(Slots slots, SharedF g, Dev
   float* o = b.info + kInfoFields * i; const auto& p = *g.params;
   const float capacity = p.driftMaxGauge - p.driftGaugeMinus, carried = env::carriedTanks(e.s, capacity);
   o[0] = e.success; o[1] = static_cast<float>(e.reason); o[2] = e.hasSegmentSeconds ? static_cast<float>(e.segmentSeconds) : -1.f; o[3] = static_cast<float>(e.elapsed);
-  o[4] = e.ctrl.calls; o[5] = e.ctrl.rejected; o[6] = e.qualifiedExits; o[7] = e.s.nitroUsed; o[8] = e.s.smallBoostUsed; o[9] = e.collisions;
-  o[10] = static_cast<float>(env::transitionStage(e, e.success)); o[11] = e.windowTicks;
-  o[12] = !e.success || !e.hasExitContinuation ? g.cfg.failureEquivalentSeconds : static_cast<float>(e.segmentSeconds + static_cast<double>(e.exitContinuation));
-  o[13] = e.hasExitContinuation ? e.exitContinuation : -1.f; o[14] = e.s.nitroCollected + carried; o[15] = e.hasFinishSpeed ? e.finishSpeedKmh : -1.f;
-  o[16] = e.s.position.x; o[17] = e.s.position.z; o[18] = m::hypot(e.s.velocity.x, e.s.velocity.z); o[19] = e.s.heading;
+  o[4] = e.s.nitroUsed; o[5] = e.s.smallBoostUsed; o[6] = e.collisions;
+  o[7] = !e.success || !e.hasExitContinuation ? g.cfg.failureEquivalentSeconds : static_cast<float>(e.segmentSeconds + static_cast<double>(e.exitContinuation));
+  o[8] = e.hasExitContinuation ? e.exitContinuation : -1.f; o[9] = e.s.nitroCollected + carried; o[10] = e.hasFinishSpeed ? e.finishSpeedKmh : -1.f;
+  o[11] = e.s.position.x; o[12] = e.s.position.z; o[13] = m::hypot(e.s.velocity.x, e.s.velocity.z); o[14] = e.s.heading;
  });
 }
 }  // namespace
@@ -138,7 +137,7 @@ struct CornerBatchGpu::Device {
 
 CornerBatchGpu::CornerBatchGpu(const ParamsT<float>& params, const WorldData<float>& world, const env::CourseData<float>& course,
                                const env::EnvConfig<float>& cfg, const StateT<float>& initial, const std::vector<StateT<float>>& entries,
-                               const std::vector<int>& entryCorners, const std::vector<int>& trainEntries, int count, bool interleaved, bool requireExit)
+                               const std::vector<int>& entryCorners, const std::vector<int>& trainEntries, int count, bool interleaved)
  : count_(count), interleaved_(interleaved), cfg_(cfg), device_(new Device) {
  Device& d = *device_;
  d.params = upload(&params, 1);
@@ -160,9 +159,8 @@ CornerBatchGpu::CornerBatchGpu(const ParamsT<float>& params, const WorldData<flo
  d.shared.course = c; d.shared.cfg = cfg;
  d.entries = upload(entries); d.corners = upload(entryCorners); d.train = upload(trainEntries); d.initial = upload(&initial, 1);
  d.pool = {d.entries, d.corners, static_cast<int>(entries.size()), d.train, static_cast<int>(trainEntries.size()), d.initial};
- // Fresh slots match the CPU container: done until reset, requireExit only for the countersteer_exit objective.
+ // Fresh slots match the CPU container, done until reset.
  std::vector<Slot> host(static_cast<std::size_t>(count));
- for (auto& e : host) e.nextRequireExit = requireExit && cfg.objective == env::ObjectiveCountersteerExit;
  if (interleaved) {
   std::vector<unsigned> words(static_cast<std::size_t>(kWords) * count);
   for (int i = 0; i < count; i++) { const unsigned* w = reinterpret_cast<const unsigned*>(&host[i]); for (int k = 0; k < kWords; k++) words[static_cast<std::size_t>(k) * count + i] = w[k]; }
@@ -170,8 +168,8 @@ CornerBatchGpu::CornerBatchGpu(const ParamsT<float>& params, const WorldData<flo
  } else d.slots = upload(host);
  d.view = {interleaved ? nullptr : static_cast<Slot*>(d.slots), interleaved ? static_cast<unsigned*>(d.slots) : nullptr, count, interleaved};
  const std::size_t n = static_cast<std::size_t>(count);
- buffers_.actions = zeros<int>(5 * n); buffers_.ticks = zeros<int>(n); buffers_.need = zeros<std::uint8_t>(n);
- buffers_.skillObs = zeros<float>(env::kSkillObs * n); buffers_.obs = zeros<float>(env::kObservations * n); buffers_.reward = zeros<float>(n);
+ buffers_.actions = zeros<int>(5 * n);
+ buffers_.obs = zeros<float>(env::kObservations * n); buffers_.reward = zeros<float>(n);
  buffers_.terminated = zeros<std::uint8_t>(n); buffers_.truncated = zeros<std::uint8_t>(n); buffers_.done = zeros<std::uint8_t>(n);
  buffers_.mask = zeros<std::uint8_t>(n); buffers_.resetIndex = zeros<int>(n); buffers_.resetDraws = zeros<float>(4 * n);
  buffers_.errors = zeros<int>(n); buffers_.info = zeros<float>(kInfoFields * n);
@@ -180,7 +178,7 @@ CornerBatchGpu::CornerBatchGpu(const ParamsT<float>& params, const WorldData<flo
 CornerBatchGpu::~CornerBatchGpu() {
  Device& d = *device_;
  void* owned[] = {d.params, d.triangles, d.allKeys, d.solidKeys, d.allOffsets, d.solidOffsets, d.allIndices, d.solidIndices, d.entries, d.corners,
-                  d.train, d.initial, d.slots, buffers_.actions, buffers_.ticks, buffers_.need, buffers_.skillObs, buffers_.obs, buffers_.reward,
+                  d.train, d.initial, d.slots, buffers_.actions, buffers_.obs, buffers_.reward,
                   buffers_.terminated, buffers_.truncated, buffers_.done, buffers_.mask, buffers_.resetIndex, buffers_.resetDraws, buffers_.errors, buffers_.info};
  for (void* p : owned) if (p) cudaFree(p);
  for (float* p : d.courseArrays) if (p) cudaFree(p);

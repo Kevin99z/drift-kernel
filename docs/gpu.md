@@ -7,7 +7,7 @@ Branch `gpu/cuda-kernel`, based on `c1fd08b`. The C++ kernel is one Real-templat
 - `include/driftkernel/core/`: the kernel as `DK_HD` templates (`__host__ __device__` under nvcc). `base.hpp` holds the math wrappers, POD `Arr`/`Opt`, the `Phase` enum and `Err`. `types.hpp` holds `StateT<R>`, the POD `ParamsT<R>` (named profile entries resolved at configuration time into scalar and curve tables) and the flat `WorldView<R>`. `dynamics.hpp`, `boost.hpp`, `contact.hpp` and `step.hpp` hold the former `src/*.cpp` bodies. The per-step path has no allocation, STL containers, exceptions or virtual calls. Failures set `Err`, and the host adapter rethrows them as the historical `std::invalid_argument` messages.
 - Collision: the triangle index is two sorted cell-key tables (all triangles, and non-assist triangles) with offsets and indices, searched by binary search. Candidates are visited in exactly the old order (cells x-major then z, insertion order, first occurrence). Deduplication needs no hash set: a triangle covers a full cell rectangle, so its first visited cell is `(max(qx0, tx0), max(qz0, tz0))`. Ray and ground callbacks are template parameters. Sweep and wall buffers are fixed arrays (32 normals, 64 simultaneous hits). Overflowing them fails explicitly as a new resource guard.
 - `include/driftkernel/kernel.hpp` and `src/*.cpp`: the unchanged public double API as adapters (string phase interface, `std::optional`/`std::function` overloads, `World`). The Node and Python bindings keep their interfaces.
-- `include/driftkernel/env/`: the batched `FrozenCornerEnv` (`right_angle` stage), `CornerBatch` (CPU) and `cuda/` (GPU).
+- `include/driftkernel/env/` implements batched right-angle driving in `CornerBatch` on CPU and the kernels under `cuda/` on GPU.
 
 Bit-exactness notes. FP contraction is decided per source expression, so every kernel expression kept its text. Literals are wrapped as `R(...)`, which is a no-op for double. To match Python bit for bit, the double environment:
 
@@ -18,41 +18,27 @@ Bit-exactness notes. FP contraction is decided per source expression, so every k
 
 ## Batched environment
 
-AoS slots (`EnvSlot<R>`, 792 bytes in float). The kernel operates on whole `State` structs passed by value, so SoA would mean rewriting every kernel function against strided fields and losing the shared source with the CPU judge. CUDA can instead store the same slots word-interleaved (`interleaved=True`: word *w* of env *i* at `w*N+i`), which gives coalesced loads with no change to the env code.
-
-A 20 Hz decision is three 60 Hz ticks. Each tick is split around the frozen countersteer skill, which stays in PyTorch/NumPy:
-
-- `tickA`: controller command, native step, rewards, termination, zone/apex milestones. Then it requests skill durations for the new state if that state is mature and inside availability.
-- `tickB`: window milestone, controller advance, qualified exit, exit constraint.
-
-The exit-value continuation (an up to 3600-tick straight rollout after a race success) is the last reward term of that decision. On the GPU it runs as a separate kernel so it never stalls other warps.
+One 20 Hz decision supplies the five driving controls for up to three 60 Hz physics ticks. A terminal event ends the decision early. The policy receives the same 95 features as `DriftEnv`. The default `segment` objective measures the right-angle segment directly. The optional `race` objective adds the value of continuing along a straight after the exit.
 
 ```python
-from drift_kernel.batch_env import BatchCornerEnv, CudaBatchCornerEnv
-env = BatchCornerEnv(config, skill, 256, track=track, objective='race', precision='float64')  # or 'float32'
-obs, infos = env.reset(seeds=range(256)); obs, reward, terminated, truncated = env.step(actions)  # actions (N, 5)
-gpu = CudaBatchCornerEnv(config, skill, 16384, track=track, objective='race')  # torch tensors on cuda
-gpu.reset_random(); obs, reward, term, trunc = gpu.step(torch_actions); gpu.reset_random()  # resets finished envs
+import numpy as np
+from drift_kernel import synthetic_config
+from drift_kernel.batch_env import BatchCornerEnv
+
+env = BatchCornerEnv(synthetic_config(), 2)
+obs, infos = env.reset(seeds=[100, 101])
+actions = np.array([[1, 0, 0, 0, 0], [0, 0, 1, 0, 0]])
+obs, rewards, terminated, truncated = env.step(actions)
+assert obs.shape == (2, 95)
 ```
 
-The CPU backend draws reset jitter from per-environment Gymnasium generators, exactly as `DriftEnv.reset` does. The GPU uses `reset_random` (an on-device counter RNG) or `reset_explicit` (given draws). GPU buffers are exposed through `__cuda_array_interface__`, and every kernel runs on torch's current stream, so the skill MLP, policy and env never sync with the host.
+Use `reset_env(i)` on each finished slot and call `finish_reset(indices)` before the next step. `BatchCornerVecEnv` handles resets automatically for Stable-Baselines3. On CUDA, `CudaBatchCornerEnv` exposes PyTorch tensors on the current stream. Call `reset_random()` to reset completed slots or `reset_explicit` to replay known draws.
 
-## Gate results (development Mac, arm64, Clang 16)
+## Checking a build
 
-1. **Refactor (double).** CTest passed 3/3 (plus the new float instantiation test). Python passed 126 tests, including the private TS parity (11 traces / 8,074 steps, max position error 2.56e-13 m, unchanged). `scripts/parity/capture.py` against `c1fd08b` was bit-identical in 45/45 groups:
-   - 8,074 interop steps;
-   - 115,200 fuzzed steps (synthetic, Orbit and wing vehicles on analytic terrain, ramp, canal mesh and envelope-track mesh, with snapshot/restore);
-   - frozen v1 and v2 skill observations, durations and native trials;
-   - corner rollouts (teacher, random, and the `phaseout2-C-w0-s42` checkpoint on validation seeds 61000–61015).
+`python -m unittest discover -s python/tests` checks the CPU double batch against `DriftEnv` on the same seeds and actions. It also compares monitored vector environments, including episode boundaries. For cross-precision comparisons, use `scripts/gpu/compare.py --backends cpu64 cpu32` in `lockstep` and `outcomes` modes.
 
-   The Node addon is identical to a `c1fd08b` build on all fixtures, and the CMake-built extensions are identical too. Frozen skills (`3bbe1606…`, `1388e3c0…`) and existing checkpoints still load through the audited digest map in `python/drift_kernel/native_identity.py`.
-2. **Batch (double) vs the Python environment.** `scripts/parity/batch_parity.py` compares obs bytes, reward bits, done flags, info and the full native state at every decision. It found no mismatch in 50,400 decisions:
-   - private configurations: v1 skill on the authored canal and v2 skill on the envelope track, covering race and countersteer-exit objectives, the gather/dense/dense_wall presets and milestones on/off;
-   - controls: random, scripted teacher and the PPO checkpoint, plus the synthetic public fixture;
-   - coverage: about 5,800 skill inferences, 93 countersteer calls, 36 qualified exits, 108 exit-value continuations, 40 exit-constraint failures, segment completions and time limits.
-
-   Escape, route-jump and lap endings are ported but did not occur in these runs. Throughput (single thread, `nice 19`, on a loaded machine): the Python env ran about 1,110 decisions/s and the batch about 24,300 decisions/s (≈73k physics ticks/s, ≈22×). Float on the CPU is no faster.
-3. **CUDA (not executed; no GPU or nvcc here).** Clang's CUDA frontend compiles `cuda/batch_kernels.cu` for sm_89 (host and device passes, `-Wdouble-promotion` clean, using `cuda/clang_syntax_stub.h`). Device LLVM IR for all 7 kernels uses FP32 for physics; since the clock change it contains 140 FP64 add/compare instructions (the time clocks) next to about 2,400 FP32 ones, and no double-precision transcendentals. `bindings/python/batch_cuda_module.cpp` compiles with the host compiler. Apple clang has no NVPTX backend, so registers, stack and spills are first visible through `ptxas -v` in the 4090 build log.
+The numerical results below describe historical builds. Use fresh benchmarks and a policy trained on the current observations when evaluating a new build.
 
 ## Float vs double (CPU float build, local)
 
@@ -75,7 +61,7 @@ The CPU backend draws reset jitter from per-environment Gymnasium generators, ex
   KS p-values: finish speed 9e-19, equivalent seconds 2e-7, segment time 0.014, collisions 0.30.
 - **Mechanism:** in all 64 checkpoint episodes the first discrete difference is the drift trigger ending one tick earlier in float. `triggerDuration` is the float32 constant 0.2f (12 ticks + 1.8e-7 s). Twelve accumulated `1/60` steps give 0.19999999999999998 in double (the trigger ends at tick 13) but exactly 0.2f in float (it ends at tick 12). `minDriftDuration` (0.3f) and the 0.5 s protection window sit on the same kind of boundary. A precise `foldedAngle` (atan2 form) changed nothing measurable.
 
-### Double clocks (current build)
+### Double clocks
 
 Time clocks (`driftTime`, `totalDriftTime`, `nitroDriftTime`, `nitroDirectionTime`, `nitroFullTime`, `steerTime`, `timeSinceDriftEnd`, `postDriftDragTime`, `airTime`, `smallBoostReadyAge`, `smallBoostReleaseAge`), countdowns (`boostRemaining`, `startBoostRemaining`, `smallBoostRemaining`, `smallBoostReadyRemaining`, `smallBoostDoubleDelay`), the durations they are compared with (`ParamsT::time`), `dt` and the environment's `elapsed`/segment time are `Time` = double in every build. Physics stays `R`.
 
@@ -96,23 +82,15 @@ Residual: under random controls 8 of 64 episodes still part ways within 400 deci
 
 ## Training with the batched environment
 
-`train_corner` takes `--vec-env batch` (default `dummy` keeps the Python `DummyVecEnv`). `BatchCornerVecEnv` mirrors `DummyVecEnv([Monitor(FrozenCornerEnv)])`: float32 rewards, `TimeLimit.truncated`, `terminal_observation`, Monitor `episode`, seeded first reset and unseeded auto-resets, and `env_method('set_required_exit')`. Full infos are built only for finished episodes. Validation, evaluation, warm starts and critic refits keep the Python environment. `--batch-precision float32` trains on the CPU float reference; `--skill-inference` selects torch (default), exact or numpy.
+```python
+from stable_baselines3 import PPO
+from drift_kernel import synthetic_config
+from drift_kernel.batch_vec_env import BatchCornerVecEnv
 
-- Step parity against `DummyVecEnv` (`scripts/parity/vec_env_parity.py`) found no difference in 28,000 env steps and 147 episodes (36 truncated, 107 successful). It covered race and countersteer-exit objectives, random and checkpoint controls, auto-reset boundaries and the constrained-phase switch. Batched torch skill inference chose the same duration as the exact actor in 8,172/8,172 queries.
-- A 32,768-step `train_corner` smoke run (4 envs, 1 thread) produced bit-identical final policy weights with either vector environment. SB3 reported 3,355 vs 783 env-steps/s.
-- `scripts/gpu/train_profile.py` (PPO with train_corner's hyperparameters):
-
-| Vector env | env-steps/s | environment share of wall time |
-|---|---|---|
-| Python DummyVecEnv, 4 envs | 818 | 78% |
-| batch, 4 envs | 4,081 (5.0×) | 18% |
-| batch, 32 envs | 8,086 (9.9×) | 32% |
-| batch, 32 envs, float32 | 6,864 | 34% |
-
-Policy inference, PPO updates and SB3 bookkeeping now dominate the wall time.
-
-```sh
-.venv/bin/python -m drift_kernel.train_corner <usual arguments> --vec-env batch [--envs 32] [--batch-precision float64]
+env = BatchCornerVecEnv(synthetic_config(), 8)
+model = PPO("MlpPolicy", env, device="cpu", n_steps=128)
+model.learn(total_timesteps=8192)
+env.close()
 ```
 
 ## Running on the RTX 4090
@@ -120,7 +98,7 @@ Policy inference, PPO updates and SB3 bookkeeping now dominate the wall time.
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -e .   # pulls torch; needs a CUDA-enabled torch wheel
 PYTHON=.venv/bin/python scripts/gpu/run_4090.sh                          # public synthetic vehicle
-PRIVATE=/path/to/copied/private PYTHON=.venv/bin/python scripts/gpu/run_4090.sh   # Orbit wing, v2 skill, envelope track
+PRIVATE=/path/to/copied/private PYTHON=.venv/bin/python scripts/gpu/run_4090.sh   # Orbit wing and envelope track
 ```
 
 The script runs these steps and writes `build/gpu-report/*.json`:
@@ -137,8 +115,8 @@ Expect GPU float vs CPU float to diverge like float vs double, but with outcome 
 - **Residual float divergence.** Contact/ray tolerances near triangle edges (see above) still split some random-control trajectories after seconds.
 - **Transcendentals.** CUDA `sinf`/`cosf`/`acosf`/`expf` (2 ulp), `atan2f`/`hypotf`/`norm3df` (3 ulp) differ from host libm. Divergence then grows through the same discrete transitions.
 - **Warp divergence.** The drift and boost state machine branches per environment. Wall contact has variable sweep passes, substeps and candidate counts. Resets and the exit continuation are separate kernels, but long continuations still add up to about 600 sequential ticks of latency per decision in which any environment finishes a race.
-- **Memory.** Slots are 792 B (AoS loads are uncoalesced; benchmark the interleaved layout). Clang's device IR shows several KB of per-thread stack: whole-`State` copies in `step` and 1.4 KB of sweep buffers. `ParamsT<float>` is 17 KB of curve tables in global memory with divergent key lookups.
+- **Memory.** Use `env.core.slot_bytes` to check the compiled slot size. Benchmark the interleaved layout for coalesced loads. Clang's device IR shows several KB of per-thread stack: whole-`State` copies in `step` and 1.4 KB of sweep buffers. `ParamsT<float>` is 17 KB of curve tables in global memory with divergent key lookups.
 - **Collision grid.** 32 m cells with 2 m padding, binary-searched sorted keys, 64 B float triangles shared by all threads. Candidate loops cost tens to hundreds of triangles per ray.
 - **Course queries.** `contains` and edge distances scan every ring edge each tick, exactly as NumPy does. This is probably the dominant environment cost on the GPU. Exact-preserving acceleration is possible later.
 - **Untested toolchains.** The CUDA code was never built with nvcc; the first build may need small fixes. On Linux, GCC contracts host code by default. The double judge differs across platforms (the Mac remains the reference), `_batch_f32` is forced to `-ffp-contract=off`, and Python-exact double env parity is only verified on this Mac.
-- **Fingerprint map.** Any edit to a hashed source makes the frozen-skill and checkpoint loaders reject until a new audited capture refreshes `native_identity.py` (`scripts/parity/fingerprints.py`).
+- **Fingerprint map.** Any edit to a hashed source makes the checkpoint loader reject until a new audited capture refreshes `native_identity.py` (`scripts/parity/fingerprints.py`).

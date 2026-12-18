@@ -4,8 +4,6 @@ The first subskill chooses one duration from an initial vehicle state. It holds 
 
 This task is independent of the whole-corner driving policy. When integrated later, the driving policy will decide when to call it, while the duration policy selects how long to hold the controls. Whole-corner selection must still minimize approach-to-long-exit elapsed time; a fast isolated return is not proof of a faster lap.
 
-The selected seed42 actor is now exported unchanged as `orbit-countersteer-v1` for [whole-corner integration](frozen-corner-training.md). That separate report distinguishes the verified subskill from the currently unsuccessful driving-policy pilots.
-
 ## Physics and initial states
 
 Training requires the original private Orbit export (`metadata.kart = orbit`, `kartId = 700723`). The CLI has no synthetic fallback. All vehicle parameters, curves, drift transitions and boost forces go directly to the existing C++ core. Synthetic tests use separately authored fixtures only.
@@ -79,7 +77,5 @@ seconds = predict_duration(model, native_state, original_drift_direction, config
 # Caller holds steer=-original_drift_direction and drift=True for round(seconds*60) ticks,
 # then releases BOTH. Other native inputs and physics remain the caller's responsibility.
 ```
-
-This interface does not yet automate exit selection or constrain the whole driving policy to use this maneuver. That integration follows subskill validation on reachable trajectory snapshots.
 
 Verification: 69 Python tests and two native CTest executables pass. Private TS/Python parity remains 11 traces / 8,074 steps, maximum position error 2.56e−13m. Tests cover exact hold/release timing, uninterrupted nitro, the speed-only reward, mirrored deterministic rollouts, invalid inputs, corrected normalized drift history, and physical finish timing. Both saved final checkpoints passed strict loading and repeated deterministic duration selection.

@@ -26,24 +26,20 @@ sys.path.insert(0, str(ROOT / 'scripts' / 'parity'))
 
 from drift_kernel.batch_env import BatchCornerEnv  # noqa: E402
 
-OUTCOME_KEYS = ('is_success', 'segment_seconds', 'finish_speed_kmh', 'collisions', 'equivalent_seconds', 'countersteer_calls', 'elapsed_seconds')
-CUDA_INFO = {'is_success': 0, 'reason': 1, 'segment_seconds': 2, 'elapsed_seconds': 3, 'countersteer_calls': 4, 'collisions': 9,
-             'equivalent_seconds': 12, 'finish_speed_kmh': 15, 'x': 16, 'z': 17, 'speed': 18, 'heading': 19}
-REASONS = {None: 0, 'escaped_track': 1, 'invalid_route_jump': 2, 'lap_complete': 3, 'segment_complete': 4, 'time_limit': 5,
-           'missing_countersteer_exit': 6}
+OUTCOME_KEYS = ('is_success', 'segment_seconds', 'finish_speed_kmh', 'collisions', 'equivalent_seconds', 'elapsed_seconds')
+REASONS = {None: 0, 'escaped_track': 1, 'invalid_route_jump': 2, 'lap_complete': 3, 'segment_complete': 4, 'time_limit': 5}
 
 
 class Backend:
-    def __init__(self, kind, config, skill, n, track, objective, preset):
+    def __init__(self, kind, config, n, track, objective, preset):
         self.kind, self.n, self.track = kind, n, track
         if kind == 'cuda32':
             from drift_kernel.batch_env import CudaBatchCornerEnv
-            self.env = CudaBatchCornerEnv(config, skill, n, track=track, objective=objective, reward_preset=preset, require_exit=False)
+            self.env = CudaBatchCornerEnv(config, n, track=track, objective=objective, reward_preset=preset)
             self.torch = self.env.torch
         else:
-            mode = 'exact' if kind == 'cpu64' else 'numpy'
-            self.env = BatchCornerEnv(config, skill, n, track=track, objective=objective, reward_preset=preset, require_exit=False,
-                                      precision='float64' if kind == 'cpu64' else 'float32', skill_inference=mode)
+            self.env = BatchCornerEnv(config, n, track=track, objective=objective, reward_preset=preset,
+                                      precision='float64' if kind == 'cpu64' else 'float32')
 
     def reset(self, indices, targets, randomize, draws):
         if self.kind == 'cuda32':
@@ -80,7 +76,7 @@ class Backend:
             info = {k: v.cpu().numpy() for k, v in self.env.infos().items()}
             rows = []
             for i in indices:
-                row = {k: float(info[k][i]) for k in ('segment_seconds', 'finish_speed_kmh', 'collisions', 'equivalent_seconds', 'countersteer_calls', 'elapsed_seconds')}
+                row = {k: float(info[k][i]) for k in ('segment_seconds', 'finish_speed_kmh', 'collisions', 'equivalent_seconds', 'elapsed_seconds')}
                 row['is_success'] = bool(info['is_success'][i]); row['reason'] = int(info['reason'][i])
                 for k in ('segment_seconds', 'finish_speed_kmh'):
                     if row[k] < 0: row[k] = None
@@ -224,7 +220,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--backends', nargs=2, default=['cpu64', 'cpu32'], choices=('cpu64', 'cpu32', 'cuda32'))
     parser.add_argument('--mode', choices=('lockstep', 'outcomes'), default='lockstep')
-    parser.add_argument('--config', type=Path); parser.add_argument('--skill', type=Path); parser.add_argument('--track', type=Path)
+    parser.add_argument('--config', type=Path); parser.add_argument('--track', type=Path)
     parser.add_argument('--replay', type=Path, help='user replay; lockstep starts each env at a training entry with those inputs')
     parser.add_argument('--checkpoint', type=Path, help='PPO corner policy for closed-loop outcomes (deterministic)')
     parser.add_argument('--objective', default='race'); parser.add_argument('--preset', default='gather')
@@ -236,19 +232,18 @@ def main():
     args = parser.parse_args()
     if 71000 - 20 <= args.seed <= 71063:
         raise SystemExit('Seeds overlap the reserved test range 71000-71063')
-    from batch_parity import synthetic_fixture
+    from drift_kernel.config import synthetic_config
     if args.config:
         from drift_kernel.config import load_config
-        from drift_kernel.frozen_countersteer import FrozenCountersteer
-        config = load_config(args.config); skill = FrozenCountersteer.load(args.skill, config)
+        config = load_config(args.config)
     else:
-        config, skill = synthetic_fixture()
+        config = synthetic_config()
     track = None
     if args.track:
         from drift_kernel.track import CornerTrack
         track = CornerTrack.load(args.track)
     args.track_obj = track
-    backends = [Backend(kind, config, skill, args.envs, track, args.objective, args.preset) for kind in args.backends]
+    backends = [Backend(kind, config, args.envs, track, args.objective, args.preset) for kind in args.backends]
     schedule = Schedule(args.seed, track, backends[0].env.course)
     report = {'backends': args.backends, 'mode': args.mode, 'seed': args.seed, 'track': track.name if track else 'canal_rectangle',
               'vehicle': 'private config' if args.config else 'synthetic'}

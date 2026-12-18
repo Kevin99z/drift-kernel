@@ -31,21 +31,20 @@ def boolean_clocks(s):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', type=Path, required=True); parser.add_argument('--skill', type=Path, required=True)
+    parser.add_argument('--config', type=Path, required=True)
     parser.add_argument('--track', type=Path); parser.add_argument('--checkpoint', type=Path)
     parser.add_argument('--envs', type=int, default=64); parser.add_argument('--seed', type=int, default=58400)
     parser.add_argument('--decisions', type=int, default=200); parser.add_argument('--json', type=Path)
     args = parser.parse_args()
     from drift_kernel.config import load_config
-    from drift_kernel.frozen_countersteer import FrozenCountersteer
-    config = load_config(args.config); skill = FrozenCountersteer.load(args.skill, config)
+    config = load_config(args.config)
     track = None
     if args.track:
         from drift_kernel.track import CornerTrack
         track = CornerTrack.load(args.track)
     n = args.envs
-    double = BatchCornerEnv(config, skill, n, track=track, objective='race', require_exit=False, precision='float64', skill_inference='exact')
-    single = BatchCornerEnv(config, skill, n, track=track, objective='race', require_exit=False, precision='float32', skill_inference='numpy')
+    double = BatchCornerEnv(config, n, track=track, objective='race', precision='float64')
+    single = BatchCornerEnv(config, n, track=track, objective='race', precision='float32')
     seeds = range(args.seed, args.seed + n)
     double.reset(seeds=seeds); single.reset(seeds=seeds)
     model = None

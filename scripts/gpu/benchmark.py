@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Throughput of the batched corner environment: decisions/s (x3 physics ticks) including frozen-skill inference.
+"""Throughput of the batched corner environment: decisions/s (x3 physics ticks) with direct controls.
 
   benchmark.py --backend cuda32 --envs 1024 4096 16384 [--interleaved both] [--policy mlp] [config options]
   benchmark.py --backend cpu64 --envs 1 16 256     (single thread: run with OMP_NUM_THREADS=1, nice)
@@ -19,14 +19,14 @@ sys.path.insert(0, str(ROOT / 'python'))
 sys.path.insert(0, str(ROOT / 'scripts' / 'parity'))
 
 
-def cuda_run(config, skill, track, n, interleaved, seconds, policy, objective):
+def cuda_run(config, track, n, interleaved, seconds, policy, objective):
     import torch
     from drift_kernel.batch_env import CudaBatchCornerEnv
-    env = CudaBatchCornerEnv(config, skill, n, track=track, objective=objective, require_exit=False, interleaved=interleaved, seed=59000)
+    env = CudaBatchCornerEnv(config, n, track=track, objective=objective, interleaved=interleaved, seed=59000)
     device = env.device
     net = None
     if policy == 'mlp':
-        net = torch.nn.Sequential(torch.nn.Linear(101, 64), torch.nn.Tanh(), torch.nn.Linear(64, 64), torch.nn.Tanh(), torch.nn.Linear(64, 9)).to(device)
+        net = torch.nn.Sequential(torch.nn.Linear(env.observation_space.shape[0], 64), torch.nn.Tanh(), torch.nn.Linear(64, 64), torch.nn.Tanh(), torch.nn.Linear(64, 9)).to(device)
     env.reset_random(torch.ones(n, dtype=torch.uint8, device=device))
     generator = torch.Generator(device=device).manual_seed(59000)
     high = torch.tensor([3, 2, 2, 2, 2], device=device)
@@ -52,9 +52,9 @@ def cuda_run(config, skill, track, n, interleaved, seconds, policy, objective):
             'slot_bytes': env.core.slot_bytes, 'gpu': torch.cuda.get_device_name(device)}
 
 
-def cpu_run(config, skill, track, n, precision, seconds, objective):
+def cpu_run(config, track, n, precision, seconds, objective):
     from drift_kernel.batch_env import BatchCornerEnv
-    env = BatchCornerEnv(config, skill, n, track=track, objective=objective, require_exit=False, precision=precision, skill_inference='numpy')
+    env = BatchCornerEnv(config, n, track=track, objective=objective, precision=precision)
     env.reset(seeds=range(59000, 59000 + n)); rng = np.random.default_rng(59000); decisions = 0; start = time.perf_counter()
     while time.perf_counter() - start < seconds:
         actions = np.stack([rng.integers(0, 3, n), rng.integers(0, 2, n), rng.integers(0, 2, n), rng.integers(0, 2, n), rng.integers(0, 2, n)], axis=1)
@@ -73,16 +73,15 @@ def main():
     parser.add_argument('--interleaved', choices=('no', 'yes', 'both'), default='both')
     parser.add_argument('--policy', choices=('random', 'mlp'), default='random')
     parser.add_argument('--seconds', type=float, default=10.)
-    parser.add_argument('--config', type=Path); parser.add_argument('--skill', type=Path); parser.add_argument('--track', type=Path)
+    parser.add_argument('--config', type=Path); parser.add_argument('--track', type=Path)
     parser.add_argument('--objective', default='race'); parser.add_argument('--json', type=Path)
     args = parser.parse_args()
-    from batch_parity import synthetic_fixture
+    from drift_kernel.config import synthetic_config
     if args.config:
         from drift_kernel.config import load_config
-        from drift_kernel.frozen_countersteer import FrozenCountersteer
-        config = load_config(args.config); skill = FrozenCountersteer.load(args.skill, config)
+        config = load_config(args.config)
     else:
-        config, skill = synthetic_fixture()
+        config = synthetic_config()
     track = None
     if args.track:
         from drift_kernel.track import CornerTrack
@@ -91,9 +90,9 @@ def main():
     for n in args.envs:
         if args.backend == 'cuda32':
             for interleaved in ([False, True] if args.interleaved == 'both' else [args.interleaved == 'yes']):
-                results.append(cuda_run(config, skill, track, n, interleaved, args.seconds, args.policy, args.objective)); print(json.dumps(results[-1]), flush=True)
+                results.append(cuda_run(config, track, n, interleaved, args.seconds, args.policy, args.objective)); print(json.dumps(results[-1]), flush=True)
         else:
-            results.append(cpu_run(config, skill, track, n, 'float64' if args.backend == 'cpu64' else 'float32', args.seconds, args.objective))
+            results.append(cpu_run(config, track, n, 'float64' if args.backend == 'cpu64' else 'float32', args.seconds, args.objective))
             print(json.dumps(results[-1]), flush=True)
     if args.json: args.json.write_text(json.dumps({'backend': args.backend, 'vehicle': 'private config' if args.config else 'synthetic',
                                                     'track': track.name if track else 'canal_rectangle', 'results': results}, indent=1) + '\n')

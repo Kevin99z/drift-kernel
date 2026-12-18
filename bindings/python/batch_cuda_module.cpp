@@ -34,7 +34,7 @@ public:
   CornerBatch<float> reference(resolveParametersCopy(*in.params), in.world, in.course, in.cfg, in.initial, {}, {}, 1);
   in.cfg.referenceSeconds = reference.g().cfg.referenceSeconds; in.cfg.failureEquivalentSeconds = reference.g().cfg.failureEquivalentSeconds;
   batch_ = std::make_unique<gpu::CornerBatchGpu>(*in.params, in.world, in.course, in.cfg, in.initial, in.entries, in.corners, trainEntries, count,
-                                                 interleaved, in.requireExit);
+                                                 interleaved);
   params_ = std::move(in.params); hostShared_.params = params_.get(); hostShared_.cfg = in.cfg; hostShared_.course.cornerCount = static_cast<int>(in.course.cornerS.size());
  }
  static std::unique_ptr<ParamsT<float>> resolveParametersCopy(const ParamsT<float>& p) { return std::make_unique<ParamsT<float>>(p); }
@@ -52,9 +52,6 @@ public:
  py::dict info(int i) const { return batchcfg::info(batch_->slot(i), hostShared_); }
  CudaArray array(const void* p, std::vector<py::ssize_t> shape, const char* type) const { return {reinterpret_cast<std::uintptr_t>(p), shape, type}; }
  CudaArray actions() const { return array(batch_->buffers().actions, {size(), 5}, "<i4"); }
- CudaArray ticks() const { return array(batch_->buffers().ticks, {size()}, "<i4"); }
- CudaArray need() const { return array(batch_->buffers().need, {size()}, "|u1"); }
- CudaArray skillObs() const { return array(batch_->buffers().skillObs, {size(), kSkillObs}, "<f4"); }
  CudaArray obs() const { return array(batch_->buffers().obs, {size(), kObservations}, "<f4"); }
  CudaArray reward() const { return array(batch_->buffers().reward, {size()}, "<f4"); }
  CudaArray terminated() const { return array(batch_->buffers().terminated, {size()}, "|u1"); }
@@ -69,13 +66,12 @@ public:
 }
 
 PYBIND11_MODULE(_batch_cuda, m) {
- m.doc() = "Batched FrozenCornerEnv on CUDA (float32), sharing the single-source DriftKernel core";
+ m.doc() = "Batched direct corner environment on CUDA (float32), sharing the single-source DriftKernel core";
  m.attr("precision") = "float32";
  m.attr("observation_size") = kObservations;
- m.attr("skill_observation_size") = kSkillObs;
- m.attr("info_fields") = py::make_tuple("is_success", "reason", "segment_seconds", "elapsed_seconds", "countersteer_calls", "countersteer_rejected",
-                                        "countersteer_qualified_exits", "nitro_used", "small_boost_used", "collisions", "transition_stage",
-                                        "window_ticks", "equivalent_seconds", "exit_continuation_seconds", "nitro_gathered_bottles", "finish_speed_kmh",
+ m.attr("info_fields") = py::make_tuple("is_success", "reason", "segment_seconds", "elapsed_seconds",
+                                        "nitro_used", "small_boost_used", "collisions",
+                                        "equivalent_seconds", "exit_continuation_seconds", "nitro_gathered_bottles", "finish_speed_kmh",
                                         "x", "z", "speed", "heading");
  py::class_<CudaArray>(m, "CudaArray", py::module_local()).def_property_readonly("__cuda_array_interface__", &CudaArray::interface);
  py::class_<BatchCuda>(m, "CornerBatchCuda", py::module_local())
@@ -95,9 +91,6 @@ PYBIND11_MODULE(_batch_cuda, m) {
   .def("state", &BatchCuda::state)
   .def("info", &BatchCuda::info)
   .def_property_readonly("actions", &BatchCuda::actions)
-  .def_property_readonly("ticks", &BatchCuda::ticks)
-  .def_property_readonly("need", &BatchCuda::need)
-  .def_property_readonly("skill_obs", &BatchCuda::skillObs)
   .def_property_readonly("obs", &BatchCuda::obs)
   .def_property_readonly("reward", &BatchCuda::reward)
   .def_property_readonly("terminated", &BatchCuda::terminated)

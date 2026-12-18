@@ -55,11 +55,9 @@ See [training, private profiles and replay](docs/python-training.md). Public syn
 
 The right-angle study times a fixed finish 180m beyond the bend. A separate [Orbit countersteer-duration task](docs/countersteer-training.md) learns opposite-steering + drift hold time, releases both, and maximizes speed after 0.5s under continuous nitro. It uses native duration teachers and PPO, with deterministic inference and alignment diagnostics. Original Orbit parameters are required for this task and are not distributed.
 
-[Frozen countersteer corner training](docs/frozen-corner-training.md) exports that actor to checksummed NumPy weights, then trains a separate 20Hz driving PPO around it. The subpolicy executes at 60Hz and never receives optimizer updates. Whole-corner checkpoints are selected by failure-capped elapsed time, with disjoint validation/test starts and optional native duration audits on reached states.
-
 ## Batched environment and CUDA
 
-The kernel is a single Real-templated source: the host `double` build stays the judge (bit-identical to the pre-refactor kernel), and the same code compiles as `float` on the CPU and as CUDA device code (one thread per environment). The right-angle `FrozenCornerEnv` runs as a batched C++ loop; in double it reproduces the Python environment bit for bit, about 22x faster on one CPU thread. The frozen countersteer actor still runs in NumPy/PyTorch between the 60Hz ticks.
+The right-angle environment accepts direct steering, braking, drift, nitro and small boost actions at 20 Hz. Each action runs for up to three 60 Hz ticks. The CPU double and float batches and CUDA float batch share the same templated kernel. The policy receives the 95 driving features from `DriftEnv`. A vehicle profile and course suffice to run the batch.
 
 ```sh
 .venv/bin/python scripts/build-python.py            # _native, _batch (double), _batch_f32 (float)

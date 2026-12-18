@@ -1,12 +1,5 @@
 #pragma once
-// Batched FrozenCornerEnv (python/drift_kernel/corner_env.py over DriftEnv stage 'right_angle'), one environment per
-// slot/thread. A 20Hz decision is three 60Hz ticks. Each tick is split around the frozen countersteer skill, whose
-// inference stays in PyTorch/NumPy on the Python side:
-//   tickA: controller command (uses the skill ticks of the current state), native step, rewards, termination,
-//          zone/apex milestones; then requests skill ticks for the new state if it is mature and inside availability.
-//   tickB: window milestone, controller advance, qualified exit, exit constraint, exit valuation request.
-// Diagnostics-only paths (line metrics, study metrics, recorded frames) are not ported: evaluation keeps using the
-// Python environment on the CPU double kernel.
+// One policy action per slot, held for three 60 Hz physics ticks.
 #include "driftkernel/core/step.hpp"
 #include "driftkernel/env/course.hpp"
 
@@ -16,38 +9,27 @@ namespace env {
 
 constexpr int kMaxCorners = 8;
 constexpr int kTicksPerDecision = 3;
-constexpr int kSkillObs = 8;
-constexpr int kObservations = 101;
+constexpr int kObservations = 95;
 constexpr double kCornerZone = 35., kApexZone = 10.;
 
 enum Component { CProgress, CTime, CNoNitro, CCornerDrift, CCornerGather, CReverse, CCollision, CFinish, CFailure,
                  CRacingLine, CDriftControl, CDriftHold, CWallNear, CCount };
-enum Reason { ReasonNone, ReasonEscaped, ReasonRouteJump, ReasonLap, ReasonSegment, ReasonTimeLimit, ReasonMissingExit };
+enum Reason { ReasonNone, ReasonEscaped, ReasonRouteJump, ReasonLap, ReasonSegment, ReasonTimeLimit };
 enum Preset { PresetGather, PresetDense, PresetDenseWall };
-enum Objective { ObjectiveCountersteerExit, ObjectiveRace };
-enum MilestoneId { MZoneDrift, MApexDrag, MWindow, MQualifiedCall, MQualifiedExit, MCount };
-enum Transition { TNoZoneDrift, TNoApexDrag, TNeverAvailable, TAvailableNotCalled, TCalledNotQualified, TQualifiedNotFinished, TComplete };
-DK_HD inline double milestoneValue(int id) { const double v[MCount] = {1., 2., 2., 3., 5.}; return v[id]; }
+enum Objective { ObjectiveSegment, ObjectiveRace };
+enum MilestoneId { MZoneDrift, MApexDrag, MCount };
+DK_HD inline double milestoneValue(int id) { return id == MZoneDrift ? 1. : 2.; }
 
 template <class R> struct EnvConfig {
  Time dt = 1. / 60;
  Time stageLimit = 20;
  R exitMetres = 180;
  R startSpeed = 35;
- int preset = PresetGather, objective = ObjectiveCountersteerExit;
+ int preset = PresetGather, objective = ObjectiveSegment;
  bool milestones = false;
  R shapingWeight = 1;
  R colliderHalfX = 0, colliderHalfZ = 0;
- // frozen skill
- int skillVersion = 2, neutralTicks = 12, maxHoldTicks = 60;
- bool requiresNitro = false;
- R slipMin = 0, slipMax = 0, speedMin = 0, speedMax = 0, yawMin = 0, yawMax = 0;
  R referenceSeconds = 0, failureEquivalentSeconds = 0;
-};
-
-struct Controller {
- int holdLeft = 0, neutralLeft = 0, turn = 0, calls = 0, completed = 0, rejected = 0, nativeReturnTicks = 0, currentReturnTicks = 0, durationTicks = 0;
- DK_HD bool active() const { return holdLeft > 0 || neutralLeft > 0; }
 };
 
 template <class R> struct EnvSlot {
@@ -58,16 +40,13 @@ template <class R> struct EnvSlot {
  bool hasSegmentSeconds = false, hasLapSeconds = false, hasFinishSpeed = false;
  int nextGate = 0, gatesPassed = 0, collisions = 0, targetCorner = 0, entryIndex = -1, cornerIndex = 0;
  R components[CCount] = {}, totals[CCount] = {}, paid[kMaxCorners] = {};
- // FrozenCornerEnv bookkeeping
- Controller ctrl;
- bool requireExit = false, nextRequireExit = false, dragSeen = false, returnDragQualified = false, zoneDriftSeen = false, dragSeenEver = false, done = true;
- int qualifiedExits = 0, windowTicks = 0, rapidRetriggers = 0, milestoneCount = 0, milestones[MCount] = {};
- R constraintCost = 0, milestoneReward = 0, exitValueReward = 0, exitContinuation = 0; bool hasExitContinuation = false;
- bool driftReturning = false;
+ bool dragSeen = false, zoneDriftSeen = false, dragSeenEver = false, done = true;
+ int rapidRetriggers = 0, milestoneCount = 0, milestones[MCount] = {};
+ R milestoneReward = 0, exitValueReward = 0, exitContinuation = 0; bool hasExitContinuation = false;
  // decision/tick scratch
- int action[5] = {1, 0, 0, 0, 0}, tick = 0, reason = ReasonNone, skillTicks = 0;
- R reward = 0, tickTargetOffset = 0, exitHeading = 0;
- bool terminated = false, truncated = false, success = false, inDecision = false, needSkill = false, exitPending = false;
+ int action[5] = {1, 0, 0, 0, 0}, tick = 0, reason = ReasonNone;
+ R reward = 0, exitHeading = 0;
+ bool terminated = false, truncated = false, success = false, inDecision = false, exitPending = false;
  int err = 0;
 };
 
@@ -91,46 +70,6 @@ template <class R> DK_HD bool matureDrift(const StateT<R>& s, const ParamsT<R>& 
  return s.grounded && (s.phase == PhaseId::slip || s.phase == PhaseId::released || s.phase == PhaseId::held) && s.forceSlip
    && s.driftTime > triggerOf(s, p) + p.time.minDriftDuration && driftTurn(s) != 0;
 }
-// Availability bounds of the frozen skill (without the active/nitro conditions).
-template <class R> DK_HD bool skillInBounds(const StateT<R>& s, const EnvConfig<R>& c) {
- const int turn = driftTurn(s);
- const R angle = -turn * (slipAngle(s) * R(kRadToDeg)), speed = speedOf(s), yaw = turn * (s.yawRate * R(kRadToDeg));
- return c.slipMin <= angle && angle <= c.slipMax && c.speedMin <= speed && speed <= c.speedMax && c.yawMin <= yaw && yaw <= c.yawMax;
-}
-// countersteer.duration_observation (v1) / countersteer_v2.observation (v2), as float32.
-template <class R> DK_HD void skillObservation(const StateT<R>& s, int turn, const ParamsT<R>& p, int version, float* out) {
- const R angle = slipAngle(s);
- out[0] = static_cast<float>(pysin(-turn * angle)); out[1] = static_cast<float>(pycos(angle));
- out[2] = static_cast<float>(turn * s.yawRate / R(3.)); out[3] = static_cast<float>(speedOf(s) / R(100.));
- out[4] = static_cast<float>(s.boostRemaining / p.time.boostDuration); out[5] = static_cast<float>(s.driftTime / Time(3.));
- out[6] = static_cast<float>(s.totalDriftTime / Time(3.));
- out[7] = version == 2 ? static_cast<float>(s.triggerType == 3 || s.triggerType == 4 ? 1. : 0.) : 0.f;
-}
-template <class R> DK_HD int availableTicks(const EnvSlot<R>& e, const Shared<R>& g) {
- if (e.ctrl.active() || !matureDrift(e.s, *g.params) || !skillInBounds(e.s, g.cfg)) return 0;
- const int ticks = e.skillTicks;
- if (!g.cfg.requiresNitro) return ticks;
- return e.s.boostRemaining >= Time(ticks + g.cfg.neutralTicks + 1) / Time(60) ? ticks : 0;
-}
-// Request inference for the current state when any availability query could reach the skill.
-template <class R> DK_HD void requestSkill(EnvSlot<R>& e, const Shared<R>& g, float* obs) {
- e.needSkill = matureDrift(e.s, *g.params) && skillInBounds(e.s, g.cfg);
- e.skillTicks = 0;
- if (e.needSkill) skillObservation(e.s, driftTurn(e.s), *g.params, g.cfg.skillVersion, obs);
-}
-
-template <class R> DK_HD bool returnAttempt(const StateT<R>& s, const int* action, const ParamsT<R>& p) {
- const Time trigger = triggerOf(s, p);
- const int steer = action[0] - 1;
- if (s.phase == PhaseId::grip || s.driftTime + Time(1.) / Time(60) < trigger || !action[2] || !steer) return false;
- const int turn = driftTurn(s);
- const bool opposite = turn != 0 && steer == -turn;
- const R angle = slipAngle(s), rs = s.returnSteer, rd = s.returnDirection;
- const bool inherited = angle < 0 ? ((steer == -1 && rs > 0) || (steer == 1 && rd == -1 && rs < 0))
-                                  : ((steer == 1 && rs < 0) || (steer == -1 && rd == 1 && rs > 0));
- return opposite || inherited;
-}
-
 template <class R> DK_HD R milestone(EnvSlot<R>& e, const Shared<R>& g, int id) {
  if (!g.cfg.milestones) return 0;
  for (int i = 0; i < e.milestoneCount; i++) if (e.milestones[i] == id) return 0;
@@ -149,6 +88,7 @@ template <class R> DK_HD R pysum(const R* values, int count) {
  return f;
 }
 template <class R> DK_HD R weightedReward(const R* c, R shapingWeight) {
+ if (shapingWeight == 1) return pysum(c, CCount);
  const R objective[3] = {c[CTime], c[CFinish], c[CFailure]};
  const R shaping[10] = {c[CProgress], c[CNoNitro], c[CCornerDrift], c[CCornerGather], c[CReverse], c[CCollision],
                         c[CRacingLine], c[CDriftControl], c[CDriftHold], c[CWallNear]};
@@ -290,7 +230,7 @@ template <class R> DK_HD R exitSeconds(StateT<R> s, R heading, const ParamsT<R>&
  return R(3600) / R(60);
 }
 
-// ---- reset (DriftEnv.reset right_angle + FrozenCornerEnv.reset) ----
+// ---- reset (DriftEnv right_angle) ----
 template <class R> DK_HD void resetBookkeeping(EnvSlot<R>& e, const Shared<R>& g, int corner) {
  const CourseView<R>& c = g.course;
  e.projection = project(c, e.s.position.x, e.s.position.z);
@@ -308,12 +248,11 @@ template <class R> DK_HD void resetBookkeeping(EnvSlot<R>& e, const Shared<R>& g
  int target = 0; R bestOffset = 0;
  for (int i = 0; i < c.cornerCount; i++) { const R o = pymod(c.cornerS[i] - e.startS, c.length); if (i == 0 || o < bestOffset) { target = i; bestOffset = o; } }
  e.targetCorner = target;
- e.requireExit = e.nextRequireExit; e.ctrl = Controller{};
- e.dragSeen = e.returnDragQualified = false; e.qualifiedExits = 0; e.constraintCost = 0.;
- e.zoneDriftSeen = e.dragSeenEver = false; e.windowTicks = 0; e.milestoneCount = 0; e.milestoneReward = 0.;
+ e.dragSeen = false;
+ e.zoneDriftSeen = e.dragSeenEver = false; e.milestoneCount = 0; e.milestoneReward = 0.;
  e.rapidRetriggers = 0; e.hasExitContinuation = false; e.exitContinuation = 0; e.exitValueReward = 0.;
  e.done = false; e.reason = ReasonNone; e.success = false; e.terminated = e.truncated = false; e.reward = 0; e.err = 0;
- e.inDecision = false; e.exitPending = false; e.driftReturning = false;
+ e.inDecision = false; e.exitPending = false;
 }
 // DriftEnv._restore_entry: a recorded entry state (already overlaid on the initial state) shifted across the lane by
 // `shift` metres and rotated with its velocity by `turnDegrees`; slip, yaw and drift history stay real.
@@ -356,13 +295,12 @@ template <class R> DK_HD void baseStep(EnvSlot<R>& e, const Shared<R>& g, const 
  Input command; command.throttle = true; command.steer = effective[0] - 1; command.brake = effective[1] != 0;
  command.drift = effective[2] != 0; command.boost = effective[3] != 0; command.smallBoost = effective[4] != 0;
  R* components = e.components;
- for (int k = 0; k < CCount; k++) components[k] = 0.;
  bool terminated = false, truncated = false; int reason = ReasonNone;
  const StateT<R> old = e.s;
  const R oldX = old.position.x, oldZ = old.position.z;
  Err err; const auto result = core::step(e.s, command, p, dt, &g.world, err);
  if (err) { e.err = err.code; e.terminated = true; return; }
- e.s = result.state; e.driftReturning = result.telemetry.driftReturning;
+ e.s = result.state;
  e.elapsed += dt; e.physicsSteps += 1;
  const R x = e.s.position.x, z = e.s.position.z;
  components[CTime] -= R(1.0) * R(dt);
@@ -427,58 +365,30 @@ template <class R> DK_HD void baseStep(EnvSlot<R>& e, const Shared<R>& g, const 
   if (terminated) break;
   if (e.elapsed + Time(1e-9) >= g.cfg.stageLimit) { truncated = true; reason = ReasonTimeLimit; break; }
  } while (false);
- for (int k = 0; k < CCount; k++) e.totals[k] += components[k];
  e.terminated = terminated; e.truncated = truncated; e.reason = reason;
  e.success = reason == ReasonSegment || reason == ReasonLap;
 }
 
-template <class R> DK_HD void tickA(EnvSlot<R>& e, const Shared<R>& g, float* skillObs) {
+template <class R> DK_HD void tickA(EnvSlot<R>& e, const Shared<R>& g) {
  const ParamsT<R>& p = *g.params; const CourseView<R>& c = g.course;
  const StateT<R> previous = e.s;
  const R water = e.ledgerHigh;
- if (previous.phase == PhaseId::grip && !e.ctrl.active()) e.dragSeen = false;
- const int calls = e.ctrl.calls;
- int effective[5]; for (int k = 0; k < 5; k++) effective[k] = e.action[k];
- if (!e.ctrl.active() && returnAttempt(previous, effective, p)) {
-  const int ticks = availableTicks(e, g);
-  if (ticks) {
-   e.ctrl.holdLeft = ticks; e.ctrl.neutralLeft = g.cfg.neutralTicks; e.ctrl.turn = driftTurn(previous);
-   e.ctrl.durationTicks = ticks; e.ctrl.currentReturnTicks = 0; e.ctrl.calls += 1;
-  } else { effective[2] = 0; e.ctrl.rejected += 1; }
- }
- if (e.ctrl.active()) { effective[0] = e.ctrl.holdLeft ? 1 - e.ctrl.turn : 1; effective[1] = 0; effective[2] = e.ctrl.holdLeft > 0 ? 1 : 0; }
- if (e.ctrl.calls > calls) { e.returnDragQualified = e.dragSeen; if (e.dragSeen) e.reward += milestone(e, g, MQualifiedCall); }
- baseStep(e, g, effective);
+ if (previous.phase == PhaseId::grip) e.dragSeen = false;
+ baseStep(e, g, e.action);
  e.tick += 1;
- if (e.err) { e.needSkill = false; return; }
- e.reward += weightedReward(e.components, g.cfg.shapingWeight);
+ if (e.err) return;
  if (previous.phase == PhaseId::grip && e.s.phase == PhaseId::trigger && (e.s.triggerType == 3 || e.s.triggerType == 4)) e.rapidRetriggers += 1;
- if (!e.ctrl.active() && e.s.retriggers > previous.retriggers) e.dragSeen = false;
+ if (e.s.retriggers > previous.retriggers) e.dragSeen = false;
  const R moved = pyhypot(e.s.position.x - previous.position.x, e.s.position.z - previous.position.z);
  const R credit = pymin(moved, pymax(R(0.), e.ledgerHigh - water));
  const R target = c.cornerS[e.targetCorner];
  const R targetOffset = pymod(e.projection.s - target + c.length / 2, c.length) - c.length / 2;
- e.tickTargetOffset = targetOffset;
- const bool releasedDrift = !effective[2] && matureDrift(e.s, p) && (e.s.phase == PhaseId::slip || e.s.phase == PhaseId::released);
- if (releasedDrift && m::abs(targetOffset) <= R(kCornerZone) && !e.ctrl.active()) { e.zoneDriftSeen = true; e.reward += milestone(e, g, MZoneDrift); }
+ const bool releasedDrift = !e.action[2] && matureDrift(e.s, p) && (e.s.phase == PhaseId::slip || e.s.phase == PhaseId::released);
+ if (releasedDrift && m::abs(targetOffset) <= R(kCornerZone)) { e.zoneDriftSeen = true; e.reward += milestone(e, g, MZoneDrift); }
  if (m::abs(targetOffset) <= 10 && credit > 0 && releasedDrift) { e.dragSeen = e.dragSeenEver = true; e.reward += milestone(e, g, MApexDrag); }
- requestSkill(e, g, skillObs);
 }
 
 template <class R> DK_HD void tickB(EnvSlot<R>& e, const Shared<R>& g) {
- if (e.dragSeen && !e.ctrl.active() && availableTicks(e, g)) { e.windowTicks += 1; e.reward += milestone(e, g, MWindow); }
- bool completed = false;
- if (e.ctrl.holdLeft) {
-  const int count = e.driftReturning ? 1 : 0;
-  e.ctrl.nativeReturnTicks += count; e.ctrl.currentReturnTicks += count; e.ctrl.holdLeft -= 1;
- } else if (e.ctrl.neutralLeft) {
-  e.ctrl.neutralLeft -= 1;
-  if (e.ctrl.neutralLeft == 0) { e.ctrl.completed += 1; completed = true; }
- }
- if (completed && e.ctrl.currentReturnTicks > 0 && e.returnDragQualified && e.tickTargetOffset >= 0) { e.qualifiedExits += 1; e.reward += milestone(e, g, MQualifiedExit); }
- if (e.success && e.requireExit && !e.qualifiedExits) {
-  e.constraintCost -= R(120.); e.reward -= R(120.); e.success = false; e.reason = ReasonMissingExit;
- }
  if (e.success && g.cfg.objective == ObjectiveRace) {
   // Valued after the tick loop (exitPass); the loop ends here because a success terminates the episode.
   e.exitPending = true; e.exitHeading = sample(g.course, e.startS + e.segmentGoal).heading;
@@ -494,7 +404,7 @@ template <class R> DK_HD void exitPass(EnvSlot<R>& e, const Shared<R>& g) {
  e.exitPending = false;
 }
 
-// DriftEnv._features + FrozenCornerEnv extras (101 float32 values).
+// DriftEnv features, with no controller state.
 template <class R> DK_HD bool observe(const EnvSlot<R>& e, const Shared<R>& g, float* out) {
  const StateT<R>& s = e.s; const ParamsT<R>& p = *g.params; const CourseView<R>& c = g.course; const Projection<R>& proj = e.projection;
  R f[95]; int k = 0;
@@ -541,20 +451,7 @@ template <class R> DK_HD bool observe(const EnvSlot<R>& e, const Shared<R>& g, f
  }
  bool finite = true;
  for (int i = 0; i < 95; i++) { if (!m::isfinite(f[i])) finite = false; out[i] = static_cast<float>(npclip(f[i], R(-10), R(10))); }
- out[95] = static_cast<float>(R(e.ctrl.holdLeft) / R(g.cfg.maxHoldTicks));
- out[96] = static_cast<float>(R(e.ctrl.neutralLeft) / R(g.cfg.neutralTicks));
- out[97] = availableTicks(e, g) > 0 ? 1.f : 0.f;
- out[98] = e.qualifiedExits > 0 ? 1.f : 0.f; out[99] = e.dragSeen ? 1.f : 0.f; out[100] = e.requireExit ? 1.f : 0.f;
  return finite;
-}
-
-template <class R> DK_HD int transitionStage(const EnvSlot<R>& e, bool success) {
- if (success) return TComplete;
- if (e.qualifiedExits) return TQualifiedNotFinished;
- if (e.ctrl.calls) return TCalledNotQualified;
- if (e.windowTicks) return TAvailableNotCalled;
- if (e.dragSeenEver) return TNeverAvailable;
- return e.zoneDriftSeen ? TNoApexDrag : TNoZoneDrift;
 }
 
 }  // namespace env

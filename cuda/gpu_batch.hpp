@@ -3,7 +3,7 @@
 // is compiled by the ordinary host compiler and only cuda/batch_kernels.cu goes through nvcc.
 //
 // Every call is asynchronous on the given CUDA stream (pass torch.cuda.current_stream().cuda_stream so environment
-// kernels and the PyTorch skill/policy networks are ordered without host synchronisation). Buffers are owned by the
+// kernels and the PyTorch policy network are ordered without host synchronisation). Buffers are owned by the
 // batch and exposed as device pointers; the Python module wraps them with __cuda_array_interface__ (zero copy).
 #include "driftkernel/env/batch.hpp"
 #include <cstdint>
@@ -13,13 +13,10 @@
 namespace driftkernel {
 namespace gpu {
 
-constexpr int kInfoFields = 20;  // see infoKernel in batch_kernels.cu and _batch_cuda.info_fields
+constexpr int kInfoFields = 15;  // see infoKernel in batch_kernels.cu and _batch_cuda.info_fields
 
 struct DeviceBuffers {
  int* actions = nullptr;          // N x 5 (written by the caller)
- int* ticks = nullptr;            // N (skill durations written by the caller between stages)
- std::uint8_t* need = nullptr;    // N
- float* skillObs = nullptr;       // N x 8
  float* obs = nullptr;            // N x 101
  float* reward = nullptr;         // N
  std::uint8_t* terminated = nullptr, * truncated = nullptr, * done = nullptr;
@@ -35,7 +32,7 @@ public:
  // `interleaved`: store slot words as [word][env] for coalesced loads (else plain array of structs).
  CornerBatchGpu(const ParamsT<float>& params, const WorldData<float>& world, const env::CourseData<float>& course,
                 const env::EnvConfig<float>& cfg, const StateT<float>& initial, const std::vector<StateT<float>>& entries,
-                const std::vector<int>& entryCorners, const std::vector<int>& trainEntries, int count, bool interleaved, bool requireExit);
+                const std::vector<int>& entryCorners, const std::vector<int>& trainEntries, int count, bool interleaved);
  ~CornerBatchGpu();
  CornerBatchGpu(const CornerBatchGpu&) = delete;
  CornerBatchGpu& operator=(const CornerBatchGpu&) = delete;

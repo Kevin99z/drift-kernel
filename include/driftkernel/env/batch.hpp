@@ -17,29 +17,30 @@ DK_ENV_BEGIN
 namespace driftkernel {
 namespace env {
 
-template <class R> DK_HD void decisionBegin(EnvSlot<R>& e, const Shared<R>& g, const int* action, float* skillObs) {
- if (e.done || e.err) { e.err = e.err ? e.err : -1; e.inDecision = false; e.needSkill = false; return; }
+template <class R> DK_HD void decisionBegin(EnvSlot<R>& e, const Shared<R>& g, const int* action) {
+ if (e.done || e.err) { e.err = e.err ? e.err : -1; e.inDecision = false; return; }
  for (int k = 0; k < 5; k++) e.action[k] = action[k];
+ for (int k = 0; k < CCount; k++) e.components[k] = 0.;
  e.reward = 0.; e.terminated = e.truncated = false; e.tick = 0; e.inDecision = true;
- tickA(e, g, skillObs);
+ tickA(e, g);
 }
-// Consumes skill ticks for the state requested by the previous stage; returns true once the decision is final.
 // deferExit leaves a pending exit valuation to a later exitPass (the CUDA build runs it as a separate kernel); the
 // exit reward is the last addition of a successful decision either way.
-template <class R> DK_HD bool decisionContinue(EnvSlot<R>& e, const Shared<R>& g, int ticks, float* skillObs, float* obs, bool deferExit = false) {
+template <class R> DK_HD bool decisionContinue(EnvSlot<R>& e, const Shared<R>& g, float* obs, bool deferExit = false) {
  if (!e.inDecision) return true;
- if (e.needSkill) { e.skillTicks = ticks; e.needSkill = false; }
  if (e.err) { e.inDecision = false; e.done = true; return true; }
  tickB(e, g);
- if (!e.terminated && !e.truncated && e.tick < kTicksPerDecision) { tickA(e, g, skillObs); return false; }
+ if (!e.terminated && !e.truncated && e.tick < kTicksPerDecision) { tickA(e, g); return false; }
  e.inDecision = false;
+ // Match DriftEnv: sum the components once per decision, after the last tick.
+ for (int k = 0; k < CCount; k++) e.totals[k] += e.components[k];
+ e.reward += weightedReward(e.components, g.cfg.shapingWeight);
  if (!deferExit) exitPass(e, g);
  e.done = e.terminated || e.truncated;
  if (!observe(e, g, obs) && !e.err) e.err = ErrNonfinite;
  return true;
 }
-template <class R> DK_HD void resetFinish(EnvSlot<R>& e, const Shared<R>& g, int ticks, float* obs) {
- if (e.needSkill) { e.skillTicks = ticks; e.needSkill = false; }
+template <class R> DK_HD void resetFinish(EnvSlot<R>& e, const Shared<R>& g, float* obs) {
  if (!observe(e, g, obs) && !e.err) e.err = ErrNonfinite;
 }
 
@@ -62,7 +63,7 @@ public:
              std::vector<StateT<R>> entries, std::vector<int> entryCorners, int count)
   : params_(std::move(params)), world_(std::move(world)), course_(std::move(course)), initial_(initial), entries_(std::move(entries)),
     entryCorners_(std::move(entryCorners)), slots_(count), obs_(static_cast<std::size_t>(count) * kObservations), reward_(count),
-    terminated_(count), truncated_(count), need_(count), skillObs_(static_cast<std::size_t>(count) * kSkillObs), ticks_(count) {
+    terminated_(count), truncated_(count) {
   if (course_.cornerS.empty() || course_.cornerS.size() > static_cast<std::size_t>(kMaxCorners)) throw std::invalid_argument("Course needs 1-8 sharp corners");
   shared_.params = params_.get(); shared_.world = world_.view(false); shared_.course = course_.view(); shared_.cfg = cfg;
   // corner_value.ExitValue reference: flat straight from the initial state at the right-angle start speed, no nitro.
@@ -82,34 +83,31 @@ public:
  const StateT<R>& initial() const { return initial_; }
  int entryCount() const { return static_cast<int>(entries_.size()); }
  int entryCorner(int i) const { return entryCorners_.at(i); }
- void setRequireExit(int i, bool value) { slot(i).nextRequireExit = value && shared_.cfg.objective == ObjectiveCountersteerExit; }
 
  void resetEntry(int i, int entry, bool randomize, R shift, R turnDegrees) {
   if (entry < 0 || entry >= entryCount()) throw std::invalid_argument("Invalid corner-track entry index");
   resetFromEntry(slot(i), shared_, entries_[entry], entryCorners_[entry], entry, randomize, shift, turnDegrees);
-  requestSkill(slots_[i], shared_, &skillObs_[static_cast<std::size_t>(i) * kSkillObs]); need_[i] = slots_[i].needSkill;
  }
  void resetCorner(int i, int corner, R startOffset, R lateral, R headingJitter) {
   if (corner < 0 || corner >= shared_.course.cornerCount) throw std::invalid_argument("Invalid right-angle corner index");
   resetAuthored(slot(i), shared_, initial_, corner, startOffset, lateral, headingJitter);
-  requestSkill(slots_[i], shared_, &skillObs_[static_cast<std::size_t>(i) * kSkillObs]); need_[i] = slots_[i].needSkill;
  }
  void resetFinish(int i) {
-  env::resetFinish(slot(i), shared_, ticks_[i], &obs_[static_cast<std::size_t>(i) * kObservations]); need_[i] = 0;
+  env::resetFinish(slot(i), shared_, &obs_[static_cast<std::size_t>(i) * kObservations]);
   check(i);
  }
  void stepBegin(const int* actions) {
   for (int i = 0; i < size(); i++) {
-   decisionBegin(slots_[i], shared_, actions + 5 * i, &skillObs_[static_cast<std::size_t>(i) * kSkillObs]);
-   need_[i] = slots_[i].needSkill; check(i);
+   decisionBegin(slots_[i], shared_, actions + 5 * i);
+   check(i);
   }
  }
  bool stepContinue() {
   bool all = true;
   for (int i = 0; i < size(); i++) {
-   const bool final = decisionContinue(slots_[i], shared_, ticks_[i], &skillObs_[static_cast<std::size_t>(i) * kSkillObs],
+   const bool final = decisionContinue(slots_[i], shared_,
                                        &obs_[static_cast<std::size_t>(i) * kObservations]);
-   need_[i] = slots_[i].needSkill; all = all && final;
+   all = all && final;
    reward_[i] = slots_[i].reward; terminated_[i] = slots_[i].terminated; truncated_[i] = slots_[i].truncated; check(i);
   }
   return all;
@@ -118,9 +116,6 @@ public:
  R* reward() { return reward_.data(); }
  std::uint8_t* terminated() { return terminated_.data(); }
  std::uint8_t* truncated() { return truncated_.data(); }
- std::uint8_t* need() { return need_.data(); }
- float* skillObs() { return skillObs_.data(); }
- int* ticks() { return ticks_.data(); }
 private:
  void check(int i) const {
   const int code = slots_[i].err;
@@ -137,9 +132,7 @@ private:
  std::vector<EnvSlot<R>> slots_;
  std::vector<float> obs_;
  std::vector<R> reward_;
- std::vector<std::uint8_t> terminated_, truncated_, need_;
- std::vector<float> skillObs_;
- std::vector<int> ticks_;
+ std::vector<std::uint8_t> terminated_, truncated_;
 };
 
 }  // namespace env

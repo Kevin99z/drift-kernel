@@ -5,8 +5,7 @@ Every float is serialized with float.hex(), so two captures compare equal only i
 state, telemetry, observation, reward and info value is bit-identical. Private inputs are
 passed by path and never written next to the outputs; only digests are stored.
 
-  capture.py --output build/parity/before [--interop P] [--orbit P] [--wing P] [--skill-v1 P]
-             [--skill-v2 P] [--track P] [--pool P] [--corner-checkpoint P]
+  capture.py --output build/parity/before [--interop P] [--orbit P] [--wing P] [--track P]
   capture.py --compare build/parity/before build/parity/after
 """
 import argparse
@@ -112,26 +111,6 @@ def fuzz_traces(rec, name, config, course, seeds, steps):
     return total
 
 
-def skill_outputs(rec, label, skill, config, states):
-    params = config['parameters']
-    for state, turn in states:
-        rec.add(f'skill/{label}', {'obs': skill.observe(state, turn, params), 'ticks': skill.ticks(state, turn, params)})
-
-
-def corner_episodes(rec, label, env, policy, seeds, options):
-    for i, seed in enumerate(seeds):
-        obs, info = env.reset(seed=int(seed), options=options(i))
-        rec.add(f'corner/{label}', {'obs': obs, 'info': info})
-        done = False
-        while not done:
-            action = policy(env, obs)
-            obs, reward, term, trunc, info = env.step(action)
-            done = term or trunc
-            rec.add(f'corner/{label}', {'obs': obs, 'reward': reward, 'term': term, 'trunc': trunc, 'info': info,
-                                        'state': env.state})
-        rec.add(f'corner/{label}/starts', env.controller.starts)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path)
@@ -139,11 +118,7 @@ def main():
     parser.add_argument('--interop', type=Path)
     parser.add_argument('--orbit', type=Path)
     parser.add_argument('--wing', type=Path)
-    parser.add_argument('--skill-v1', type=Path)
-    parser.add_argument('--skill-v2', type=Path)
     parser.add_argument('--track', type=Path)
-    parser.add_argument('--pool', type=Path)
-    parser.add_argument('--corner-checkpoint', type=Path)
     parser.add_argument('--fuzz-steps', type=int, default=1200)
     parser.add_argument('--episodes', type=int, default=8)
     args = parser.parse_args()
@@ -185,82 +160,11 @@ def main():
                 ramp = {**config, 'parameters': {**config['parameters'], 'terrainMode': 1}}
                 fuzz += fuzz_traces(rec, f'{name}/ramp', ramp, None, seeds, args.fuzz_steps)
     counts['fuzz_steps'] = fuzz
-
-    from drift_kernel.corner_env import FrozenCornerEnv
-    from drift_kernel.corner_teacher import CornerTeacher, TeacherParams
-    from drift_kernel.countersteer import CountersteerEnv
-    from drift_kernel import countersteer_v2 as v2
-    from drift_kernel.frozen_countersteer import FrozenCountersteer
-
-    def random_policy(seed):
-        rng = np.random.default_rng(seed); sticky = {'left': 0, 'action': None}
-        def act(env, obs):
-            if sticky['left'] <= 0:
-                sticky['left'] = int(rng.integers(1, 6))
-                sticky['action'] = [int(rng.integers(0, 3)), int(rng.random() < .05), int(rng.random() < .5),
-                                    int(rng.random() < .5), int(rng.random() < .5)]
-            sticky['left'] -= 1
-            return sticky['action']
-        return act
-
-    if args.skill_v1 and args.orbit:
-        config = configs['orbit']; skill = FrozenCountersteer.load(args.skill_v1, config)
-        env = CountersteerEnv(config); states = []
-        for seed in range(50000, 50000 + 64):
-            env.reset(seed=seed); states.append((env.state, env.turn))
-            obs = env._observe(); _, reward, _, _, info = env.step(skill.action(obs))
-            rec.add('skill/v1/trial', {'obs': obs, 'reward': reward, 'info': info, 'state': env.state})
-        skill_outputs(rec, 'v1', skill, config, states)
-        teacher = CornerTeacher(TeacherParams())
-        for preset, milestones in (('gather', False), ('dense_wall', True)):
-            env = FrozenCornerEnv(config, skill, require_exit=True, diagnostics=True, reward_preset=preset, milestones=milestones)
-            corner_episodes(rec, f'v1/{preset}/teacher', env, lambda e, o: teacher.act(e), range(51000, 51000 + args.episodes),
-                            lambda i: {'randomize': True, 'corner_index': i % 2})
-            corner_episodes(rec, f'v1/{preset}/random', env, random_policy(51100), range(51100, 51100 + args.episodes),
-                            lambda i: {'randomize': True, 'corner_index': i % 2})
-        counts['v1'] = True
-    if args.skill_v2 and args.wing:
-        config = configs['wing']; skill = FrozenCountersteer.load(args.skill_v2, config)
-        rng = np.random.default_rng(50000); blank = Simulation_blank(config); states = []
-        for _ in range(128):
-            states.append(v2.controlled_state(blank, rng, config['parameters']))
-        if args.pool:
-            pool = json.loads(Path(args.pool).read_text())
-            entries = pool['entries'] if isinstance(pool, dict) and 'entries' in pool else pool
-            states.extend((e['state'], e['turn']) for e in entries[:256])
-        skill_outputs(rec, 'v2', skill, config, states)
-        from drift_kernel.native import Simulation
-        sim = Simulation({**config, 'dt': 1 / 60})
-        for state, turn in states[:12]:
-            rec.add('skill/v2/trial', v2.trial(sim, state, turn, skill.ticks(state, turn, config['parameters'])))
-        if track is not None:
-            from drift_kernel.train_corner import reset_options
-            teacher = CornerTeacher(TeacherParams(exit_style='two_drift', initiate_metres=90, nitro_metres=-150))
-            for objective in ('race', 'countersteer_exit'):
-                env = FrozenCornerEnv(config, skill, require_exit=False, reward_preset='gather', objective=objective, track=track,
-                                      shaping_weight=.5)
-                corner_episodes(rec, f'v2/{objective}/teacher', env, lambda e, o: teacher.act(e), range(52000, 52000 + args.episodes),
-                                lambda i: {'randomize': True})
-                corner_episodes(rec, f'v2/{objective}/random', env, random_policy(52100), range(52100, 52100 + args.episodes),
-                                lambda i: {'randomize': True})
-            if args.corner_checkpoint:
-                from stable_baselines3 import PPO
-                model = PPO.load(args.corner_checkpoint, device='cpu')
-                env = FrozenCornerEnv(config, skill, require_exit=True, diagnostics=True, reward_preset='gather', objective='race',
-                                      track=track, shaping_weight=0.)
-                corner_episodes(rec, 'v2/race/checkpoint', env, lambda e, o: model.predict(o, deterministic=True)[0],
-                                range(61000, 61000 + 2 * args.episodes), lambda i: reset_options(track, i, 'select'))
-        counts['v2'] = True
     summary = rec.save(args.output)
     (args.output / 'counts.json').write_text(json.dumps(counts, indent=1) + '\n')
     print(json.dumps(counts))
     for group, item in sorted(summary.items()):
         print(f"{group}: {item['count']} {item['digest'][:16]}")
-
-
-def Simulation_blank(config):
-    from drift_kernel.native import Simulation
-    return Simulation({**config, 'dt': 1 / 60}).snapshot()
 
 
 if __name__ == '__main__':

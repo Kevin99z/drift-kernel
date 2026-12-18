@@ -3,8 +3,7 @@
 #
 #   scripts/gpu/run_4090.sh                       # public synthetic vehicle and authored canal course
 #   PRIVATE=/path/to/private-dir scripts/gpu/run_4090.sh
-#       PRIVATE must contain orbit-training-wing.json, skills/orbit-countersteer-v2-wing/, tracks/canal-envelope-v1.json
-#       and optionally runs/phaseout2-C-w0-s42/best.zip (copy them yourself; they are not part of the repository).
+#       PRIVATE must contain orbit-training-wing.json, tracks/canal-envelope-v1.json
 #
 # Requires: CUDA 12.x (nvcc), CMake >= 3.18, a C++17 host compiler, Python 3.10+ with numpy, gymnasium,
 # stable-baselines3, pybind11 and a CUDA build of torch. Seeds used: 58000+, never the 71000-71063 test range.
@@ -32,7 +31,7 @@ echo "== Python tests (CPU double parity and float smoke)"
 
 ARGS=()
 if [ -n "${PRIVATE:-}" ]; then
-  ARGS=(--config "$PRIVATE/orbit-training-wing.json" --skill "$PRIVATE/skills/orbit-countersteer-v2-wing" --track "$PRIVATE/tracks/canal-envelope-v1.json")
+  ARGS=(--config "$PRIVATE/orbit-training-wing.json" --track "$PRIVATE/tracks/canal-envelope-v1.json")
 fi
 
 echo "== GPU float vs CPU float, lockstep (same resets and controls)"
@@ -40,10 +39,8 @@ echo "== GPU float vs CPU float, lockstep (same resets and controls)"
 echo "== GPU float vs CPU double, lockstep"
 "$PY" scripts/gpu/compare.py --backends cpu64 cuda32 --mode lockstep --envs 256 --decisions 400 --seed 58000 "${ARGS[@]}" --json "$OUT/lockstep-cpu64-cuda32.json"
 echo "== outcome distributions (closed loop)"
-POLICY=()
-if [ -n "${PRIVATE:-}" ] && [ -f "$PRIVATE/runs/phaseout2-C-w0-s42/best.zip" ]; then POLICY=(--checkpoint "$PRIVATE/runs/phaseout2-C-w0-s42/best.zip"); fi
-"$PY" scripts/gpu/compare.py --backends cpu32 cuda32 --mode outcomes --envs 256 --episodes 1024 --seed 58100 "${ARGS[@]}" "${POLICY[@]}" --json "$OUT/outcomes-cpu32-cuda32.json"
-"$PY" scripts/gpu/compare.py --backends cpu64 cuda32 --mode outcomes --envs 256 --episodes 1024 --seed 58100 "${ARGS[@]}" "${POLICY[@]}" --json "$OUT/outcomes-cpu64-cuda32.json"
+"$PY" scripts/gpu/compare.py --backends cpu32 cuda32 --mode outcomes --envs 256 --episodes 1024 --seed 58100 "${ARGS[@]}" --json "$OUT/outcomes-cpu32-cuda32.json"
+"$PY" scripts/gpu/compare.py --backends cpu64 cuda32 --mode outcomes --envs 256 --episodes 1024 --seed 58100 "${ARGS[@]}" --json "$OUT/outcomes-cpu64-cuda32.json"
 if [ -n "${PRIVATE:-}" ] && [ -f "$PRIVATE/human-replay/canal-470e4ed1.json" ]; then
   "$PY" scripts/gpu/compare.py --backends cpu32 cuda32 --mode lockstep --envs 64 --decisions 300 --replay "$PRIVATE/human-replay/canal-470e4ed1.json" \
         "${ARGS[@]}" --json "$OUT/lockstep-replay-cpu32-cuda32.json"
