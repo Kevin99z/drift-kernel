@@ -57,7 +57,7 @@ def environment_options(config, track, reward_preset, milestones, objective, sha
         raise ValueError('Unknown objective or reward preset')
     config = copy.deepcopy(config); config['dt'] = 1 / 60
     course = track.course if track is not None else Course.canal_rectangle()
-    initial = Simulation(config, course.triangles, course.layers).snapshot()
+    initial = Simulation(config, course.triangles, course.layers, legacy=True).snapshot()
     options = {'preset': REWARD_PRESETS.index(reward_preset), 'objective': OBJECTIVES.index(objective), 'milestones': bool(milestones),
                'shaping_weight': validate_shaping_weight(shaping_weight),
                'exit_metres': float(track.exit_metres if track is not None else STAGES['right_angle']['exit_distance']),

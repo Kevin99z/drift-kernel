@@ -11,6 +11,20 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(ledger.advance(10), 0)
         self.assertEqual(ledger.advance(2), 2)
 
+    def test_racing_and_corner_batch_snapshots_are_distinct(self):
+        config = synthetic_config()
+        racing = DriftEnv(config, stage="right_angle")
+        corner = DriftEnv(config, stage="right_angle", legacy=True)
+        for env in (racing, corner):
+            self.addCleanup(env.close)
+            env.reset(seed=42)
+            env.step(np.array([1, 0, 0, 0, 0]))
+        self.assertIn("motionSamples", racing.state)
+        self.assertNotIn("motionSamples", corner.state)
+        for env, other in ((racing, corner), (corner, racing)):
+            with self.assertRaisesRegex(ValueError, "Snapshot physics"):
+                env.restore(other.snapshot())
+
     def test_reset_and_input_space_are_deterministic(self):
         env = DriftEnv(synthetic_config(), stage='straight')
         a, _ = env.reset(seed=42)

@@ -133,8 +133,8 @@ template <class R> DK_HD StateT<R> updateDriftPhase(const StateT<R>& state, cons
  return s;
 }
 
-template <class R> DK_HD ReturnInfoT<R> driftReturn(const StateT<R>& state, const Input& input, R slipAngle) {
- const R angle = foldedAngle(slipAngle)*180/R(piValue);
+template <class R> DK_HD ReturnInfoT<R> driftReturn(const StateT<R>& state, const Input& input, R slipAngle, Opt<R> frontAngle = {}) {
+ const R angle = frontAngle.value_or(foldedAngle(slipAngle)*180/R(piValue));
  bool active = false;
  R signedAngle = angle;
  if (state.phase == PhaseId::held && input.drift && input.steer != 0) {
@@ -150,11 +150,12 @@ template <class R> DK_HD ReturnInfoT<R> driftReturn(const StateT<R>& state, cons
 }
 
 template <class R> DK_HD WheelForcesT<R> wheelForces(const StateT<R>& state, const Input& input, const ParamsT<R>& p,
-                                                     const TelemetryT<R>& k, ReturnInfoT<R> returning, Phase resistancePhase) {
+                                                     const TelemetryT<R>& k, ReturnInfoT<R> returning, Phase resistancePhase,
+                                                     Opt<R> sampledSpeed = {}, Opt<R> frontAngle = {}, R cornerDrawFactor = 0) {
  using namespace curve;
  const auto curve = [&](int id, R x) { return curveAt(p, id, x); };
- const R speedKmh = k.speed*R(3.6);
- const R angle = foldedAngle(k.slipAngle)*180/R(piValue);
+ const R speedKmh = sampledSpeed.value_or(k.speed*R(3.6));
+ const R angle = frontAngle.value_or(foldedAngle(k.slipAngle)*180/R(piValue));
  const R b = k.sideSlip;
  const bool sameDirection = input.steer*b < 0;
  const bool backward = input.brake && k.longitudinalSpeed <= 0;
@@ -245,7 +246,9 @@ template <class R> DK_HD WheelForcesT<R> wheelForces(const StateT<R>& state, con
    *(1+curve(forceDriftTorqueResistFactorCurve, angle));
  else if (resistancePhase == PhaseId::held || resistancePhase == PhaseId::slip) groundDamping *= p.normalDriftTorqueResistFactor
    *(1+curve(torqueResistFactorCurve, speedKmh));
- return {frontForce, rearForce, translate ? frontForce+rearForce : R(0), R(0), wheelScale, p.linearDrag+groundDamping};
+ const R lateralForce = translate ? frontForce+rearForce : R(0);
+ const R tireDrag = translate && k.speed > 5 && cornerDrawFactor != 0 ? m::abs(lateralForce)*cornerDrawFactor : R(0);
+ return {frontForce, rearForce, lateralForce, tireDrag, wheelScale, p.linearDrag+groundDamping};
 }
 
 template <class R> DK_HD R integrateYaw(R yawRate, R appliedTorque, R damping, R mass, R dt) {

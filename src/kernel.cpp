@@ -58,6 +58,8 @@ void validate(const Parameters& p,double dt){
 #undef DK_CHECK
  if(!(p.mass>0)||!(p.steerFalloff>0))throw std::invalid_argument("Mass and steering falloff must be positive.");
  if(p.driftMaxGauge-p.driftGaugeMinus<=1||std::floor(p.nitroSlots)!=p.nitroSlots||p.nitroSlots<1)throw std::invalid_argument("Invalid nitrogen capacity.");
+ if(!core::integral(p.kartExceed,0.,3.) || !core::integral(p.petExceed,0.,2.) ||
+    !std::isfinite(p.petStartPower) || p.petStartPower<0)throw std::invalid_argument("Invalid kart or pet equipment");
  validateProfile(p.profile);validateProfile(p.contact);validateProfile(p.wall);
  finite(p.collider.rootHeight);if(p.collider.rootHeight<0)throw std::invalid_argument("Invalid root height");for(double size:p.collider.size)if(!std::isfinite(size)||size<=0)throw std::invalid_argument("Invalid collider size");for(auto offset:p.collider.contactOffsets)for(double x:offset)finite(x);
  if((p.autoChangeGather!=0&&p.autoChangeGather!=1)||(p.driftReturnProtect!=0&&p.driftReturnProtect!=1)||(p.autoSmallBoost!=0&&p.autoSmallBoost!=1)||(p.terrainMode!=0&&p.terrainMode!=1)||(p.wallClearsDriftNitro!=0&&p.wallClearsDriftNitro!=1))throw std::invalid_argument("Invalid boolean option.");

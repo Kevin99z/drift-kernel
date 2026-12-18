@@ -34,6 +34,24 @@ class NativeTests(unittest.TestCase):
         sim.restore(initial)
         self.assertEqual(sim.snapshot(), initial)
 
+    def test_equipment_and_motion_survive_50hz_restore(self):
+        self.config["dt"] = 1 / 50
+        self.config["parameters"].update(kartExceed=3, petExceed=2)
+        sim = self.Simulation(self.config)
+        sim.restore({**sim.snapshot(), "kartExceedGauge": .4, "petExceedStock": 6})
+        sim.step(self.action(boostCommands=["kartExceed", "petExceed"]))
+        saved = sim.snapshot()
+        self.assertAlmostEqual(saved["kartExceedRemaining"], .38)
+        self.assertEqual(saved["petExceedStock"], 6)
+        self.assertIn("motionSamples", saved)
+        continuation = sim.step(self.action(steer=-1, drift=True), 23)
+        sim.restore(saved)
+        self.assertEqual(sim.step(self.action(steer=-1, drift=True), 23), continuation)
+        released = sim.step(self.action(boostCommands=["petExceed"]))["state"]
+        self.assertEqual(released["petExceedStock"], 5)
+        self.assertAlmostEqual(released["petExceedRemaining"], .48)
+        self.assertEqual(sim.step(self.action(brake=True))["state"]["petExceedRemaining"], 0)
+
     def test_explicit_empty_world_falls_while_no_world_has_analytic_ground(self):
         analytic = self.Simulation(self.config)
         empty = self.Simulation(self.config, triangles=[])

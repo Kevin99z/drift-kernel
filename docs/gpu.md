@@ -36,7 +36,7 @@ Use `reset_env(i)` on each finished slot and call `finish_reset(indices)` before
 
 ## Checking a build
 
-`python -m unittest discover -s python/tests` checks the CPU double batch against `DriftEnv` on the same seeds and actions. It also compares monitored vector environments, including episode boundaries. For cross-precision comparisons, use `scripts/gpu/compare.py --backends cpu64 cpu32` in `lockstep` and `outcomes` modes.
+`python -m unittest discover -s python/tests` checks the CPU double batch against `DriftEnv(..., legacy=True)` on the same seeds and actions. It also compares monitored vector environments, including episode boundaries. For cross-precision comparisons, use `scripts/gpu/compare.py --backends cpu64 cpu32` in `lockstep` and `outcomes` modes.
 
 The numerical results below describe historical builds. Use fresh benchmarks and a policy trained on the current observations when evaluating a new build.
 

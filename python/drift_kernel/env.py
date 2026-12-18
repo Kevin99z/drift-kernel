@@ -52,7 +52,7 @@ class DriftEnv(gym.Env):
 
     def __init__(self, config: dict, course: Course | None = None, stage: str = 'full',
                  physics_hz: int = 60, decision_hz: int = 20, max_seconds: float | None = None, reward_preset: str = 'gather',
-                 track=None):
+                 track=None, *, legacy: bool = False):
         super().__init__()
         if track is not None and course is not None:
             raise ValueError('A corner track already defines its course')
@@ -76,7 +76,7 @@ class DriftEnv(gym.Env):
         for geometry in (self.course.centerline, self.course.inner, self.course.outer, self.course.gate_s):
             course_hash.update(geometry.tobytes())
         self.course_hash = course_hash.hexdigest()
-        identity = {'physics': self.config_hash, 'course': self.course_hash,
+        identity = {'solver': 'templated' if legacy else 'race', 'physics': self.config_hash, 'course': self.course_hash,
                     'physics_hz': physics_hz, 'decision_hz': decision_hz,
                     'max_seconds': max_seconds, 'observation_schema': OBSERVATION_SCHEMA_VERSION,
                     'reward_version': REWARD_VERSION, 'reward_preset': reward_preset, 'curriculum_stages': STAGES}
@@ -87,7 +87,8 @@ class DriftEnv(gym.Env):
         self.stage = self._next_stage = stage
         self.max_seconds = max_seconds
         self.action_space = gym.spaces.MultiDiscrete([3, 2, 2, 2, 2])
-        self.sim = Simulation(self.config, self.course.triangles, self.course.layers)
+        self.sim = Simulation(self.config, self.course.triangles, self.course.layers,
+                              legacy=legacy)
         self._initial = copy.deepcopy(self.sim.snapshot())
         self.state = copy.deepcopy(self._initial)
         self._closed = False

@@ -21,7 +21,7 @@ class BatchCornerEnvTests(unittest.TestCase):
         config = fixture()
         n = 3
         for preset in ("gather", "dense_wall"):
-            envs = [DriftEnv(config, stage="right_angle", reward_preset=preset) for _ in range(n)]
+            envs = [DriftEnv(config, legacy=True, stage="right_angle", reward_preset=preset) for _ in range(n)]
             batch = BatchCornerEnv(config, n, reward_preset=preset)
             for i, env in enumerate(envs):
                 env.reset(seed=900 + i)

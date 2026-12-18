@@ -13,7 +13,7 @@ from test_batch_env import fixture
 class BatchCornerVecEnvTests(unittest.TestCase):
     def test_matches_dummy_vec_env_of_monitored_python_environments(self):
         config = fixture(); n = 3
-        python = DummyVecEnv([lambda: Monitor(DriftEnv(config, stage='right_angle')) for _ in range(n)])
+        python = DummyVecEnv([lambda: Monitor(DriftEnv(config, legacy=True, stage='right_angle')) for _ in range(n)])
         batch = BatchCornerVecEnv(config, n, full_infos=True)
         for vec in (python, batch): vec.seed(77)
         self.assertEqual(python.reset().tobytes(), batch.reset().tobytes())
