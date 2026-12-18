@@ -4,14 +4,15 @@ DriftKernel is a headless C++17 simulator for arcade kart racing. Give it a car,
 
 The physics covers steering and braking, drift initiation and recovery, nitro collection and use, launch and small boosts, flight, suspension, landings and wall contact on static 3D triangle meshes. The core has no rendering or third-party runtime dependencies.
 
-| Goal | Start here | Data needed |
-| --- | --- | --- |
-| Run a 50 Hz simulation and repeat the same inputs | [Python simulation](#python-simulation) | Included synthetic kart |
-| Run full-track races | [Race batches](#race-batches) | A local Pirate Bay or Space race configuration |
-| Train PPO and inspect a lap or segment | [Training and replay](#training-and-replay) | Included kart and walled course |
-| Embed the physics in an application | [C++ integration](#c-integration) | Your vehicle parameters and optional track geometry |
-| Train a cornering skill or batch many cars | [Corner experiments and CUDA](#corner-experiments-and-cuda) | Synthetic kart for batches, private Orbit profile for the duration study |
-| Compare traces against Drift Lab | [Node and Drift Lab](#node-and-drift-lab) | A compatible Drift Lab checkout for the comparison |
+The examples use the synthetic kart and walled practice circuit included in this repository. You can train a policy on CPU and watch the replay without downloading any game assets.
+
+| To do this | Start here |
+| --- | --- |
+| Advance one kart and restore a snapshot | [Python simulation](#python-simulation) |
+| Train PPO or try your own policy | [Training and replay](#training-and-replay) |
+| Embed the simulator or run the native tests | [C++ integration](#c-integration) |
+| Simulate multiple karts in parallel | [Batch simulation](#batch-simulation) |
+| Generate a per-tick trace from JavaScript | [Node.js addon](#nodejs-addon) |
 
 ## Physics and decision rates
 
@@ -24,7 +25,7 @@ The physics covers steering and braking, drift initiation and recovery, nitro co
 | Gymnasium `DriftEnv` | Defaults to 60 Hz | Defaults to 20 Hz. The number of ticks per decision must be an integer |
 | Bundled `drift-train` CLI | 60 Hz | 20 Hz, three ticks per decision |
 
-The Node addon, Python `Simulation` and `RaceBatch` use [the same C++ racing step](src/race.cpp). The goal is to reproduce Drift Lab given matching parameters, geometry, initial state, ordered input events and tick rate. The race snapshot includes motion samples, steering and release history, wall rotation, and equipped kart and pet Exceed timers. Use a complete snapshot when branching mid-drift.
+The Node.js addon, Python `Simulation` and `RaceBatch` share [the C++ racing step](src/race.cpp). To reproduce a maneuver, keep the vehicle parameters, track geometry, input order and tick rate fixed. Restore a complete snapshot when starting mid-drift. It includes motion samples, steering and release history, wall rotation and equipment timers.
 
 ## Python simulation
 
@@ -59,32 +60,7 @@ assert sim.step(keys, 50) == result
 
 `step(keys, 50)` holds the controls for 50 ticks and returns the final state and telemetry. Call `step(keys)` once per tick to capture a trace. With no mesh, the car drives on an analytic plane. Passing `triangles=[]` creates an empty world with no supporting ground.
 
-## Race batches
-
-Build both extensions with `python scripts/build-python.py _native _web50`. The public name is `RaceBatch`. The binary name `_web50` and the alias `PirateBatch` are retained for existing scripts.
-
-The example below uses a local Space race export. It needs an entire race configuration, including a supported web revision (`masterCommit`), composed vehicle profile, spawn, geometry, timing gates and route. Space also needs its mechanisms and preview data. The single-car Orbit export described below has no course. No private track data or policy weights are distributed here.
-
-```python
-import json
-from pathlib import Path
-from drift_kernel import RaceBatch
-
-config = json.loads(Path(".local/space.json").read_text())
-batch = RaceBatch(config, slots=1)
-initial = batch.reset([0], ["standard"])
-print(initial["obs"].shape[-1])
-start = batch.snapshot([0])
-# Slot 0, straight ahead without boost (action 5), two physics ticks.
-result = batch.step([0], [5], [2])
-print(result["rows"][0]["elapsed_s"], result["obs"].shape)
-batch.restore([0], start)
-assert batch.step([0], [5], [2])["rows"] == result["rows"]
-```
-
-Use the last dimension of `obs` for the policy input width. Older Space metadata reports the 186 base features even when the returned tensor includes the preview and has 530 entries.
-
-Each slot has an independent state. Use the returned action mask for policy decisions. Alternate holds of two and three ticks for an average of 20 decisions per second, or use one tick for 50 Hz. The [course implementation](src/race_batch.cpp) supports the two-lap Pirate Bay and single-run Space course formats. Recorded revisions retain their original wall rules and numerical rounding. The 20-action race controller does not add buttons for Exceed. Use ordered `boostCommands` with `Simulation` to test equipped cars.
+For a custom kart, start with [`synthetic_config()`](python/drift_kernel/config.py). Each call returns a fresh dictionary. You can also load a JSON file with `drift_kernel.load_config(path)`. It must contain `parameters`, `profile`, `contact`, `wall` and `collider` sections.
 
 ## Training and replay
 
@@ -133,7 +109,9 @@ while True:
 env.close()
 ```
 
-See [training and reward details](docs/python-training.md) for observations, course geometry and evaluation. To run the CPU test suite, build all three Python extensions first.
+### Run the Python tests
+
+Build all Python extensions before running the CPU suite. The test suite skips one optional trace comparison if you have no reference fixture.
 
 ```sh
 python scripts/build-python.py
@@ -171,16 +149,37 @@ Units are metres, seconds and kilograms. +Y points up, yaw zero faces +Z, and po
 
 Manual wall contact clears unsettled drift gauge and pauses gathering for the profile cooldown (default 0.25 s). Settled gauge, stocked nitro and active boosts survive. Legacy profiles can set `parameters.wallClearsDriftNitro` to `0`.
 
-## Corner experiments and CUDA
+## Batch simulation
 
-The right-angle batch uses the templated `driftkernel::step` solver. Its policy receives 95 driving features and controls steering, braking, drift, nitro and small boost directly. Each 20 Hz action spans up to three 60 Hz ticks. Use `DriftEnv(config, stage="right_angle", legacy=True)` for the single-car reference to this batch. The default `DriftEnv` uses the racing solver. Snapshots cannot be exchanged between solvers. Keep the matching source revision with each checkpoint.
+### Run two karts on the included course
 
-- [Countersteer training](docs/countersteer-training.md) learns how long to hold opposite steering and drift. It measures speed half a second after release and requires a private Orbit profile.
-- [Batched simulation](docs/gpu.md) uses the same templated physics in CPU double precision (`_batch`), CPU single precision (`_batch_f32`) and CUDA single precision (`_batch_cuda`). Precision changes can alter a trajectory. Compare results with the same backend and profile.
+After the [Python setup](#python-simulation), run `python scripts/build-python.py _batch`. The example below sends separate controls to two karts approaching a right-angle corner. The first drives straight and the second steers left with drift held.
 
-On a Linux RTX 4090 host with CUDA 12, nvcc and CUDA-enabled PyTorch, run the synthetic build, parity checks and benchmarks with `PYTHON=.venv/bin/python scripts/gpu/run_4090.sh`. Reports go to `build/gpu-report/`. The CUDA target accelerates the corner environment. The introductory PPO command runs on CPU.
+```python
+import numpy as np
+from drift_kernel import synthetic_config
+from drift_kernel.batch_env import BatchCornerEnv
 
-## Node and Drift Lab
+batch = BatchCornerEnv(synthetic_config(), 2)
+obs, infos = batch.reset(seeds=[100, 101])
+actions = np.array([[1, 0, 0, 0, 0], [0, 0, 1, 0, 0]])
+obs, rewards, terminated, truncated = batch.step(actions)
+print(obs.shape)  # (2, 95)
+```
+
+Each 20 Hz action spans up to three 60 Hz ticks. Reset finished slots before the next step. For automatic resets with Stable-Baselines3, use `BatchCornerVecEnv` from `drift_kernel.batch_vec_env`.
+
+The corner batch uses the templated `driftkernel::step` solver. Use `DriftEnv(config, stage="right_angle", legacy=True)` for the matching single-car environment. The default `DriftEnv` uses the racing solver. Snapshots cannot be exchanged between solvers.
+
+The [batch simulation guide](docs/gpu.md) covers CPU double precision (`_batch`), CPU single precision (`_batch_f32`) and CUDA single precision (`_batch_cuda`). Precision changes can alter a trajectory. Compare results using the same backend and vehicle profile.
+
+### Full-track races with external course data
+
+`RaceBatch` runs independent 50 Hz races with timing gates, action masks and restorable snapshots. It supports the Pirate Bay and Space course formats. **These course files are not included.** To try parallel simulation with the bundled course, use `BatchCornerEnv` above.
+
+Build with `python scripts/build-python.py _native _web50` and import `RaceBatch` from `drift_kernel`. The [configuration reader](bindings/python/race_module.cpp) expects a supported physics revision, vehicle profile, spawn point, collision geometry, gates and route. Space also requires track mechanisms and road preview data. Read the policy input width from `obs.shape[-1]` to include preview features.
+
+## Node.js addon
 
 With Node.js and its C headers installed, run `node scripts/build-node.mjs`. Set `NODE_INCLUDE_DIR` to the directory containing `node_api.h` if detection fails. The addon exports `simulate(config)` for traces of up to 65,536 ticks. Each input produces one state and one telemetry record. This example uses the Python setup above to supply a complete initial state.
 
@@ -197,13 +196,4 @@ PY
 node -e 'const dk = require("./build/drift_kernel.node"); console.log(dk.simulate(require("./build/trace.json")).states.length)'
 ```
 
-The optional [differential checks](docs/validation.md) read TypeScript sources, installed Node dependencies and private assets from `../drift-lab`. Set `DRIFT_LAB_ROOT` for a different location. Keep exported vehicle profiles and traces local.
-
-```sh
-node scripts/drift-lab/run.mjs export .local/orbit-training.json --interop
-node scripts/drift-lab/run.mjs validate
-node scripts/drift-lab/run.mjs compare .local/drift-lab-parity.json
-python -m unittest discover -s python/tests -p test_interop.py
-```
-
-Pass the exported profile to the trainer with `--config .local/orbit-training.json`. The differential suite exercises 50 and 60 Hz, including drift transitions, wall and ground contact, airborne motion and boost timing. The report records both Git revisions and the first mismatch per trace. Repeat the comparison after changing either physics implementation. Passing these scenarios does not establish parity for every course or arbitrary recording. Forced paths, changing gravity frames and animated obstacles are outside the static-world adapter.
+The command prints `12`, one state per input. The simulator supports static track geometry. Forced paths, changing gravity frames and animated obstacles are outside the static-world adapter.
